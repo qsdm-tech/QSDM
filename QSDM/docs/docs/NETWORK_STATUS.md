@@ -93,6 +93,9 @@ How to read the fields that matter most:
 | `consensus_auth.task_action_signatures_active`, `tx_content_root_active` | `true`: task actions must carry a valid signature, and the block's transaction root commits transaction contents (both from block 625,000). |
 | `consensus_auth.ed25519_tx_accepted` | `false`: transactions signed with Ed25519 are refused; ML-DSA-87 is the only accepted transaction signature. |
 | `consensus_auth.stream_ed25519_retirement_height`, `stream_ed25519_session_keys_retired` | The block from which a CELL stream open (which registers an Ed25519 session key) is refused, and whether the next block is at or above it. `0` and `false`: no height is set. |
+| `consensus_auth.pulse_activation_height`, `pulse_active` | The block from which PULSE pool transactions are valid (1,210,000), and whether the next block is at or above it ([PULSE](PULSE.md)). |
+| `consensus_auth.rc1120_rules_activation_height`, `rc1120_rules_active` | The block from which the rc1120 rules bind (1,320,000), and whether the next block is at or above it ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)). |
+| `consensus_auth.rc1120_shadow_refusals`, `rc1120_shadow_checked` | Until that block: how many blocks the rc1120 rules would have refused (it should stay `0`), and how many blocks this node checked since it started. |
 | `tokenomics.*` | Supply cap, amount mined so far, current block reward and the next halving height. Amounts are also given in dust (1 CELL = 100,000,000 dust). |
 | `mining.protocol_versions_accepted` | Only mining protocol v2 proofs are accepted. |
 | `mining.attestation_types_required` | The NVIDIA attestation types a proof may carry. |

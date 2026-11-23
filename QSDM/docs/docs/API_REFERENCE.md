@@ -182,6 +182,9 @@ in one table: [Consensus rules](CONSENSUS_RULES.md).
 | `tx_content_root_active` | `true` | The block's transaction root commits transaction contents, not only IDs (from block 625,000). |
 | `ed25519_tx_accepted` | `false` | Transactions signed with Ed25519 are refused; ML-DSA-87 is the only accepted transaction signature. |
 | `stream_ed25519_retirement_height`, `stream_ed25519_session_keys_retired` | `0`, `false` | From this height a CELL stream open, which registers an Ed25519 session key, is refused; streams opened earlier can still take receipts, settle and close. `0`: no height is set. |
+| `pulse_activation_height`, `pulse_active` | `1210000`, `true` | PULSE pool transactions are valid from block 1,210,000 ([PULSE](PULSE.md)). |
+| `rc1120_rules_activation_height`, `rc1120_rules_active` | `1320000`, `false` until block 1,320,000 | The rc1120 rules bind from block 1,320,000 ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)). |
+| `rc1120_shadow_refusals`, `rc1120_shadow_checked` | `0`, a count | Until block 1,320,000: the blocks the rc1120 rules would have refused (it should stay `0`), and the blocks this node checked since it started. |
 
 ### `GET /health`, `GET /health/live`, `GET /health/ready`
 
