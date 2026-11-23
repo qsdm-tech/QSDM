@@ -209,6 +209,20 @@ func (s *TaskStateStore) ApplyAction(action TaskAction) error {
 }
 
 func (s *TaskStateStore) applyAction(action TaskAction, allowLegacyResourceProof, allowPooledSettlement bool, currentHeight uint64) (*pooledResourceSettlement, error) {
+	return s.applyActionWith(action, allowLegacyResourceProof, allowPooledSettlement, currentHeight, false)
+}
+
+// applyActionWith is applyAction. With leaveNothing, an action that fails
+// leaves the store exactly as it was (applyEconomicTx). Every check
+// that can refuse an action runs before the action changes the store (the
+// catalog actions, the submission policy and payout checks, the stake check of
+// a start), with one exception: an action other than a catalog one, on a task
+// the store does not hold, creates the task's record (getOrCreateTaskLocked)
+// before its own checks. So when such an action fails, the record it created
+// is removed again. The rc1120 guard log is noted only after the last check.
+// The boot replay (ApplyHistoricalTx) and ApplyAction pass false and keep that
+// record, as before.
+func (s *TaskStateStore) applyActionWith(action TaskAction, allowLegacyResourceProof, allowPooledSettlement bool, currentHeight uint64, leaveNothing bool) (_ *pooledResourceSettlement, err error) {
 	if s == nil {
 		return nil, errors.New("chain: nil TaskStateStore")
 	}
@@ -227,6 +241,15 @@ func (s *TaskStateStore) applyAction(action TaskAction, allowLegacyResourceProof
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if leaveNothing {
+		if _, held := s.tasks[action.TaskID]; !held {
+			defer func() { // runs before the unlock above
+				if err != nil {
+					delete(s.tasks, action.TaskID)
+				}
+			}()
+		}
+	}
 
 	if _, exists := s.actionIDs[action.ID]; exists {
 		return nil, ErrDuplicateTaskAction
@@ -439,22 +462,25 @@ func (s *TaskStateStore) applyEconomicTx(tx *mempool.Tx, accounts *AccountStore,
 		}
 	}
 
-	accountSnapshot := accounts.Clone()
-	taskSnapshot := s.ChainReplayClone()
-	restore := func(cause error) error {
-		accounts.RestoreFrom(accountSnapshot)
-		if taskSnapshot != nil {
-			_ = s.RestoreFromChainReplay(taskSnapshot)
-		}
-		return cause
-	}
-
+	// No whole-store copies: this used to copy every account and the
+	// whole task store before each task transaction (and each block's
+	// transactions apply twice: the speculative replay and the live apply)
+	// only to put them back on a failure. ChargeAndBumpNonce changes nothing
+	// when it fails; applyActionWith(leaveNothing) leaves the task store as it
+	// was when the action fails, the rc1120 guard log included (an action
+	// notes it only after its last check); the credits below cannot fail. So
+	// the one change to put back is the sender's charge and nonce, when the
+	// action fails after them (account_undo.go).
+	// task_undo_test.go runs this against the copies.
+	sender := newAccountUndo(accounts)
+	sender.touch(action.Sender)
 	if err := accounts.ChargeAndBumpNonce(action.Sender, charge, tx.Nonce); err != nil {
 		return err
 	}
-	settlement, err := s.applyAction(action, false, true, currentHeight)
+	settlement, err := s.applyActionWith(action, false, true, currentHeight, true)
 	if err != nil {
-		return restore(err)
+		sender.restore()
+		return err
 	}
 	if release > 0 {
 		accounts.Credit(action.Sender, release)
