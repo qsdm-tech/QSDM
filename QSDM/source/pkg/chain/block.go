@@ -226,6 +226,10 @@ type BlockProducer struct {
 	// (KeepSignaturesInJournal, block_sig_journal.go): its signature is
 	// dropped once the next block is durable right after it. Guarded by mu.
 	appendTail journaledBlock
+	// rc1120ShadowFrom is the first height whose committed blocks shadow mode
+	// checks against the rc1120 rules before they bind (rc1120_shadow.go);
+	// 0, the default, is off.
+	rc1120ShadowFrom atomic.Uint64
 }
 
 // ProducerConfig configures the block producer.
@@ -328,6 +332,12 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 		rs := sealedReceiptStore
 		bp.mu.Unlock()
 		if runSealedHook {
+			// Shadow mode (rc1120_shadow.go): count what the rc1120
+			// rules would refuse in this block below their height. It
+			// refuses nothing.
+			if block != nil {
+				bp.rc1120ShadowCheck(block)
+			}
 			// Receipts run BEFORE OnSealed/OnSealedBlock so
 			// that hooks which persist the receipt store
 			// (cmd/qsdm/main.go's AppendBlockNDJSON in the
@@ -890,6 +900,10 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	}
 	rs := bp.appendReceipts
 	bp.mu.Unlock()
+
+	// Shadow mode (rc1120_shadow.go): count what the rc1120 rules would
+	// refuse in this block below their height. It refuses nothing.
+	bp.rc1120ShadowCheck(blk)
 
 	if rs != nil {
 		storeExternalAppendReceipts(rs, blk, backup, time.Now())

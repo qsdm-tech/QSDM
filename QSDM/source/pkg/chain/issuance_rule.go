@@ -102,6 +102,12 @@ func newIssuanceScope(height uint64) *issuanceScope {
 	if !IssuanceRuleActiveAt(height) {
 		return &issuanceScope{}
 	}
+	return issuanceScopeAt(height)
+}
+
+// issuanceScopeAt is the rule's scope at height whatever the activation height
+// (shadow mode and the history scan evaluate the rule as if it were active).
+func issuanceScopeAt(height uint64) *issuanceScope {
 	return &issuanceScope{active: true, height: height,
 		limit: ScheduledRewardCell(height) * (1 + IssuanceSumSlack)}
 }
@@ -140,6 +146,11 @@ func CheckBlockIssuance(blk *Block) error {
 	if !s.active {
 		return nil
 	}
+	return checkBlockIssuanceIn(blk, s)
+}
+
+// checkBlockIssuanceIn applies an active scope to a whole block.
+func checkBlockIssuanceIn(blk *Block, s *issuanceScope) error {
 	for i, tx := range blk.Transactions {
 		if err := s.check(tx); err != nil {
 			return fmt.Errorf("block %d tx %d: %w", blk.Height, i, err)

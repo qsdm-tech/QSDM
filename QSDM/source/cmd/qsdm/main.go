@@ -2651,6 +2651,15 @@ func main() {
 	if tip, ok := adminProducer.LatestBlock(); ok {
 		journalTip = tip
 	}
+	// rc1120 shadow mode (pkg/chain/rc1120_shadow.go): from the block after
+	// the restored tip, every block this node seals or appends below the
+	// rc1120 rules height is checked against those rules as if they were
+	// active, and what they would refuse is counted
+	// (consensus_auth.rc1120_shadow_refusals, qsdm_rc1120_shadow_*). It refuses
+	// nothing, and the restored history is never counted.
+	adminProducer.SetRC1120ShadowFrom(rc1120ShadowStart(journalTip))
+	logger.Info("rc1120 shadow mode", "state", rc1120ShadowState(adminProducer.RC1120ShadowFrom()),
+		"from_height", adminProducer.RC1120ShadowFrom(), "rules_height", chain.RC1120RulesHeight())
 	// HL1 S5: the served watermark W. It runs after the whole restore block
 	// (S4, including the receipts load), so any S4 refusal leaves W
 	// untouched, and before OpenChainJournal. Producer role: W must exist
@@ -2814,6 +2823,7 @@ func main() {
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("poe", poeMetricsCollector(adminProducer))
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("pq_only", pqOnlyMetricsCollector())
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("edge_relay_only", edgeRelayOnlyMetricsCollector())
+	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("rc1120", rc1120MetricsCollector(adminProducer))
 
 	// HL1 (d): in the producer role a gossiped block is never appended
 	// (errHL1ExternalAppendDisabled). HL1 (c): catch-up responses never carry
