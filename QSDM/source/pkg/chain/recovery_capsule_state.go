@@ -60,6 +60,9 @@ type RecoveryCapsuleStateStore struct {
 	byLocator  map[string]*RecoveryCapsuleState
 	ownerIndex map[string]string
 	actionIDs  map[string]struct{}
+	// guard commits actionIDs from the rc1120 rules height (task_guards.go);
+	// it is state, carried by every clone and restore.
+	guard guardLog
 }
 
 func NewRecoveryCapsuleStateStore() *RecoveryCapsuleStateStore {
@@ -228,7 +231,10 @@ func (s *RecoveryCapsuleStateStore) ApplyTx(tx *mempool.Tx) error {
 	return s.ApplyHistoricalTx(tx, 0)
 }
 
-func (s *RecoveryCapsuleStateStore) ApplyHistoricalTx(tx *mempool.Tx, _ uint64) error {
+// ApplyHistoricalTx replays a transaction at its committed block height (the
+// boot replay). The height matters only from the rc1120 rules height, where
+// the action ID is noted in the guard log (task_guards.go).
+func (s *RecoveryCapsuleStateStore) ApplyHistoricalTx(tx *mempool.Tx, height uint64) error {
 	if err := VerifyRecoveryCapsuleTx(tx); err != nil {
 		return err
 	}
@@ -236,10 +242,17 @@ func (s *RecoveryCapsuleStateStore) ApplyHistoricalTx(tx *mempool.Tx, _ uint64) 
 	if err != nil {
 		return err
 	}
-	return s.applyAction(action)
+	return s.applyAction(action, height)
 }
 
 func (s *RecoveryCapsuleStateStore) ApplyEconomicTx(tx *mempool.Tx, accounts *AccountStore) error {
+	return s.ApplyEconomicTxAtHeight(tx, accounts, 0)
+}
+
+// ApplyEconomicTxAtHeight is ApplyEconomicTx in a block at height (the block
+// path, EnrollmentAwareApplier.ApplyTx): from the rc1120 rules height the
+// action ID is noted in the guard log (task_guards.go).
+func (s *RecoveryCapsuleStateStore) ApplyEconomicTxAtHeight(tx *mempool.Tx, accounts *AccountStore, height uint64) error {
 	if accounts == nil {
 		return errors.New("chain: nil AccountStore for wallet recovery capsule action")
 	}
@@ -251,7 +264,7 @@ func (s *RecoveryCapsuleStateStore) ApplyEconomicTx(tx *mempool.Tx, accounts *Ac
 		return err
 	}
 	preview := s.ChainReplayClone().(*RecoveryCapsuleStateStore)
-	if err := preview.applyAction(action); err != nil {
+	if err := preview.applyAction(action, height); err != nil {
 		return err
 	}
 	accountSnapshot := accounts.Clone()
@@ -259,7 +272,7 @@ func (s *RecoveryCapsuleStateStore) ApplyEconomicTx(tx *mempool.Tx, accounts *Ac
 	if err := accounts.ChargeAndBumpNonce(action.Sender, 0, action.Nonce); err != nil {
 		return err
 	}
-	if err := s.applyAction(action); err != nil {
+	if err := s.applyAction(action, height); err != nil {
 		accounts.RestoreFrom(accountSnapshot)
 		_ = s.RestoreFromChainReplay(recoverySnapshot)
 		return err
@@ -267,7 +280,7 @@ func (s *RecoveryCapsuleStateStore) ApplyEconomicTx(tx *mempool.Tx, accounts *Ac
 	return nil
 }
 
-func (s *RecoveryCapsuleStateStore) applyAction(action RecoveryCapsuleAction) error {
+func (s *RecoveryCapsuleStateStore) applyAction(action RecoveryCapsuleAction, height uint64) error {
 	if s == nil {
 		return errors.New("chain: nil wallet recovery capsule state store")
 	}
@@ -294,6 +307,7 @@ func (s *RecoveryCapsuleStateStore) applyAction(action RecoveryCapsuleAction) er
 	}
 	s.byLocator[action.Locator] = state
 	s.ownerIndex[action.Sender] = action.Locator
+	s.noteGuardLocked(height, action.ID) // before the write (task_guards.go)
 	s.actionIDs[action.ID] = struct{}{}
 	return nil
 }
@@ -351,6 +365,7 @@ func (s *RecoveryCapsuleStateStore) ChainReplayClone() ChainReplayApplier {
 	for id := range s.actionIDs {
 		clone.actionIDs[id] = struct{}{}
 	}
+	clone.guard = s.guard
 	return clone
 }
 
@@ -368,6 +383,7 @@ func (s *RecoveryCapsuleStateStore) RestoreFromChainReplay(from ChainReplayAppli
 	s.byLocator = clone.byLocator
 	s.ownerIndex = clone.ownerIndex
 	s.actionIDs = clone.actionIDs
+	s.guard = clone.guard
 	return nil
 }
 

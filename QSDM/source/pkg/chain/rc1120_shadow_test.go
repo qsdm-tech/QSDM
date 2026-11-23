@@ -141,9 +141,14 @@ func TestRC1120Shadow_FollowerCountsBelowTheHeight(t *testing.T) {
 		p.produce(t, funderHeartbeat(0)),
 		p.produce(t, &mempool.Tx{ID: "alice-pays", Sender: "alice", Recipient: "bob", Amount: 1}),
 		p.produce(t, funderReward(1, "miner", scheduleCell)),
-		p.produce(t, trWith(funderHeartbeat(2), func(tx *mempool.Tx) { tx.ID = "heartbeat-2" })),
-		p.produce(t, &mempool.Tx{ID: "alice-pays-2", Sender: "alice", Recipient: "bob", Amount: 1, Nonce: 1}),
 	}
+	// From the height a block's root commits the replay guards
+	// (task_guards.go), so the clean block there comes from a producer that
+	// has the height; the refused one is refused before any replay.
+	SetRC1120RulesHeight(3)
+	blocks = append(blocks, p.produce(t, trWith(funderHeartbeat(2), func(tx *mempool.Tx) { tx.ID = "heartbeat-2" })))
+	SetRC1120RulesHeight(0)
+	blocks = append(blocks, p.produce(t, &mempool.Tx{ID: "alice-pays-2", Sender: "alice", Recipient: "bob", Amount: 1, Nonce: 1}))
 	setRC1120ForTest(t, 3)
 	f := newIssuanceNode(t)
 	f.bp.SetRC1120ShadowFrom(1)

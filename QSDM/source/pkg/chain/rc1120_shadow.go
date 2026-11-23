@@ -185,6 +185,33 @@ func (bp *BlockProducer) RC1120ShadowFrom() uint64 {
 	return bp.rc1120ShadowFrom.Load()
 }
 
+// rc1120GuardLogEvery is how often, in blocks, shadow mode logs the replay
+// guard bases (task_guards.go); it also logs them for the block before the
+// rc1120 rules height, the state the guard logs begin from.
+var rc1120GuardLogEvery uint64 = 8640
+
+// rc1120GuardBaser is the applier side of that line (EnrollmentAwareApplier).
+type rc1120GuardBaser interface {
+	RC1120GuardBases() (tasks, recovery string)
+}
+
+// rc1120ShadowGuardLine logs, every rc1120GuardLogEvery blocks and for the
+// block before the rc1120 rules height, the task and recovery-capsule guard
+// bases after block h: two nodes compare their lines to find a difference
+// before the state root commits the guards. It changes no state (GuardBase
+// never begins a guard log).
+func (bp *BlockProducer) rc1120ShadowGuardLine(h uint64) {
+	if h%rc1120GuardLogEvery != 0 && h+1 != RC1120RulesHeight() {
+		return
+	}
+	gb, ok := bp.applier.(rc1120GuardBaser)
+	if !ok {
+		return
+	}
+	tasks, recovery := gb.RC1120GuardBases()
+	log.Printf("chain: rc1120 shadow: replay guards after block %d: tasks %s recovery %s", h, tasks, recovery)
+}
+
 // rc1120ShadowCheck evaluates a block this producer has just committed, in
 // shadow mode. It refuses nothing and changes no state.
 func (bp *BlockProducer) rc1120ShadowCheck(blk *Block) {
@@ -192,6 +219,7 @@ func (bp *BlockProducer) rc1120ShadowCheck(blk *Block) {
 	if from == 0 || blk == nil || blk.Height < from || RC1120RulesActiveAt(blk.Height) {
 		return
 	}
+	bp.rc1120ShadowGuardLine(blk.Height)
 	broken, first := EvaluateRC1120Rules(blk)
 	n := rc1120Shadow.record(broken)
 	if n == 0 || n > rc1120ShadowLogLimit {

@@ -82,8 +82,30 @@ func printVersionIfRequested(args []string, w io.Writer) bool {
 }
 
 func replayTaskStateFromBlocks(taskState *chain.TaskStateStore, blocks []*chain.Block) (int, error) {
+	replayed, _, err := replayTaskStateFromBlocksCounted(taskState, blocks)
+	return replayed, err
+}
+
+// taskReplaySkips counts the committed task actions the boot replay skips (a
+// duplicate action ID, a used nonce, or a start without stake). History holds
+// some below the rc1120 rules height. At or above it every committed action
+// was applied by the node that committed it, so a skip there means this
+// node's task replay guards differ from the chain's; the tip's state root
+// commits them from that height (pkg/chain/task_guards.go), so the restore's
+// root check then
+// refuses the boot.
+type taskReplaySkips struct {
+	Total      int
+	FromRC1120 int    // skips in blocks at or above the rc1120 rules height
+	FirstAt    uint64 // the height of the first of those (when FromRC1120 > 0)
+}
+
+// replayTaskStateFromBlocksCounted is replayTaskStateFromBlocks with the skips
+// counted.
+func replayTaskStateFromBlocksCounted(taskState *chain.TaskStateStore, blocks []*chain.Block) (int, taskReplaySkips, error) {
+	var skips taskReplaySkips
 	if taskState == nil {
-		return 0, nil
+		return 0, skips, nil
 	}
 	replayed := 0
 	for _, blk := range blocks {
@@ -98,14 +120,21 @@ func replayTaskStateFromBlocks(taskState *chain.TaskStateStore, blocks []*chain.
 				if errors.Is(err, chain.ErrDuplicateTaskAction) ||
 					errors.Is(err, chain.ErrTaskActionNonceReplay) ||
 					errors.Is(err, chain.ErrTaskActionRequiresStake) {
+					skips.Total++
+					if chain.RC1120RulesActiveAt(blk.Height) {
+						if skips.FromRC1120 == 0 {
+							skips.FirstAt = blk.Height
+						}
+						skips.FromRC1120++
+					}
 					continue
 				}
-				return replayed, fmt.Errorf("height %d tx %s: %w", blk.Height, tx.ID, err)
+				return replayed, skips, fmt.Errorf("height %d tx %s: %w", blk.Height, tx.ID, err)
 			}
 			replayed++
 		}
 	}
-	return replayed, nil
+	return replayed, skips, nil
 }
 
 func replayStreamStateFromBlocks(streamState *chain.StreamStateStore, blocks []*chain.Block) (int, error) {
@@ -156,6 +185,7 @@ type persistedStateRestore struct {
 	blocks          []*chain.Block
 	taskState       *chain.TaskStateStore
 	taskActions     int
+	taskSkips       taskReplaySkips
 	streamState     *chain.StreamStateStore
 	streamActions   int
 	recoveryState   *chain.RecoveryCapsuleStateStore
@@ -171,7 +201,11 @@ type persistedStateRestore struct {
 }
 
 func evaluatePersistedState(accounts *chain.AccountStore, blocks []*chain.Block) (persistedStateRestore, error) {
-	return evaluatePersistedStateWithEnrollment(accounts, blocks, nil, 0)
+	var tip *chain.Block
+	if len(blocks) > 0 {
+		tip = blocks[len(blocks)-1]
+	}
+	return evaluatePersistedStateWithEnrollment(accounts, blocks, nil, transitionStateRootHeight(nil, tip))
 }
 
 func evaluatePersistedStateWithEnrollment(accounts *chain.AccountStore, blocks []*chain.Block, enrollmentState *enrollment.InMemoryState, rootHeight uint64) (persistedStateRestore, error) {
@@ -179,9 +213,13 @@ func evaluatePersistedStateWithEnrollment(accounts *chain.AccountStore, blocks [
 		return persistedStateRestore{}, errors.New("persisted state restore requires an account snapshot")
 	}
 	tasks := chain.NewTaskStateStore()
-	taskActions, err := replayTaskStateFromBlocks(tasks, blocks)
+	taskActions, taskSkips, err := replayTaskStateFromBlocksCounted(tasks, blocks)
 	if err != nil {
 		return persistedStateRestore{}, err
+	}
+	if taskSkips.FromRC1120 > 0 && logger != nil {
+		logger.Warn("chain restore: committed task actions at or above the rc1120 rules height did not replay; this node's task replay guards differ from the chain's, so the tip's state root will not match",
+			"skipped", taskSkips.FromRC1120, "first_height", taskSkips.FirstAt, "rc1120_rules_height", chain.RC1120RulesHeight())
 	}
 	streams := chain.NewStreamStateStore()
 	streamActions, err := replayStreamStateFromBlocks(streams, blocks)
@@ -218,6 +256,7 @@ func evaluatePersistedStateWithEnrollment(accounts *chain.AccountStore, blocks [
 		blocks:          blocks,
 		taskState:       tasks,
 		taskActions:     taskActions,
+		taskSkips:       taskSkips,
 		streamState:     streams,
 		streamActions:   streamActions,
 		recoveryState:   recovery,
@@ -233,8 +272,18 @@ func evaluatePersistedStateWithEnrollment(accounts *chain.AccountStore, blocks [
 // transitionStateRootHeight preserves the immutable legacy checkpoint root.
 // Every new suffix uses its actual height and the configured enrollment-root
 // activation, so restart verifies precisely the state that new blocks commit.
+//
+// A tip at or above the rc1120 rules height also uses its actual height, with
+// or without a transition (policy nil): from there its root commits the task
+// and recovery-capsule replay guards (task_guards.go), so every restore root check
+// (main's tip check, findPersistedSnapshotBlock, evaluatePersistedState, the
+// replay tools, snapshot import) must read the root at the block's height.
+// Below that height, and with the height unset, nothing changes.
 func transitionStateRootHeight(policy *producerpolicy.Transition, tip *chain.Block) uint64 {
 	if policy != nil && tip != nil && tip.Height >= policy.FirstHandoverHeight() {
+		return tip.Height
+	}
+	if tip != nil && chain.RC1120RulesActiveAt(tip.Height) {
 		return tip.Height
 	}
 	return 0
@@ -317,6 +366,7 @@ func findPersistedSnapshotBlock(
 		if _, err := replayPulseStateFromBlocks(pulseState, []*chain.Block{blk}); err != nil {
 			return -1, fmt.Errorf("replay PULSE state at height %d: %w", blk.Height, err)
 		}
+		aware.SetStateRootHeight(transitionStateRootHeight(nil, blk))
 		if aware.StateRoot() == blk.StateRoot {
 			match = index
 		}
@@ -2506,9 +2556,9 @@ func main() {
 		loadedRecoveryActions := restoredState.recoveryActions
 		loadedQSDM20Actions := restoredState.qsdm20Actions
 		if tip, ok := adminProducer.LatestBlock(); ok {
-			if cfg.ProducerTransition != nil {
-				v2Wired.Aware.SetStateRootHeight(transitionStateRootHeight(cfg.ProducerTransition, tip))
-			}
+			// Without a transition this is 0 below the rc1120 rules height,
+			// as before (transitionStateRootHeight).
+			v2Wired.Aware.SetStateRootHeight(transitionStateRootHeight(cfg.ProducerTransition, tip))
 			if stateRoot := v2Wired.StateApplier.StateRoot(); stateRoot != tip.StateRoot {
 				fatalRestore("chain restore: reconciled state does not match canonical tip height=%d hash=%s (snapshot_root=%s tip_root=%s). Refusing to produce on an inconsistent ledger.",
 					tip.Height, tip.Hash, stateRoot, tip.StateRoot)
@@ -2602,6 +2652,8 @@ func main() {
 			"accounts_loaded", loadedAccounts,
 			"enrollments_loaded", loadedEnrollments,
 			"task_actions_replayed", loadedTaskActions,
+			"task_actions_skipped", restoredState.taskSkips.Total,
+			"task_actions_skipped_from_rc1120_height", restoredState.taskSkips.FromRC1120,
 			"stream_actions_replayed", loadedStreamActions,
 			"recovery_capsules_replayed", loadedRecoveryActions,
 			"qsdm20_actions_replayed", loadedQSDM20Actions,

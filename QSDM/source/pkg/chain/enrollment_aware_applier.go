@@ -300,7 +300,15 @@ func (a *EnrollmentAwareApplier) ApplyTx(tx *mempool.Tx) error {
 		if recovery == nil {
 			return ErrRecoveryCapsuleStateNotWired
 		}
-		return recovery.ApplyEconomicTx(tx, a.accounts)
+		// From the rc1120 rules height the store notes each action ID in
+		// its guard log (task_guards.go), so it needs the block's height.
+		// With that height configured and no height function, refuse (as
+		// the task branch does at every height) rather than apply unnoted.
+		h, ok := a.currentHeight()
+		if !ok && RC1120RulesHeight() != 0 {
+			return ErrEnrollmentHeightUnset
+		}
+		return recovery.ApplyEconomicTxAtHeight(tx, a.accounts, h)
 	}
 	if tx.ContractID == QSDM20ContractID {
 		// QSDM-20 tokens (qsdm20.go) from the activation height on. Below
@@ -614,6 +622,13 @@ func (a *EnrollmentAwareApplier) StateRoot() string {
 			h.Write([]byte(enrollmentRoot))
 			root = hex.EncodeToString(h.Sum(nil))
 		}
+	}
+	// From the rc1120 rules height the root commits the task and
+	// recovery-capsule replay guards (task_guards.go), whether or
+	// not the stores hold anything. Folded last, so every root below the
+	// height stays byte-identical.
+	if RC1120RulesActiveAt(a.rootHeight.Load()) {
+		root = foldReplayGuards(root, tasks, recovery)
 	}
 	return root
 }

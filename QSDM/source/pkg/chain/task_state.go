@@ -140,6 +140,9 @@ type TaskStateStore struct {
 	pooledRelayBindings   map[string]PooledRelayBinding
 	settledPooledProofs   map[string]string
 	settledPooledReceipts map[string]string
+	// guard commits actionIDs and senderNonce from the rc1120 rules height
+	// (task_guards.go); it is state, carried by every clone and restore.
+	guard guardLog
 }
 
 type pooledResourceSettlement struct {
@@ -249,6 +252,7 @@ func (s *TaskStateStore) applyAction(action TaskAction, allowLegacyResourceProof
 		task.LastAction = action.Action
 		task.LastActionID = action.ID
 		task.LastActionAt = action.Timestamp
+		s.noteGuardLocked(currentHeight, action.ID, action.Sender, action.Nonce) // before the write (task_guards.go)
 		s.actionIDs[action.ID] = struct{}{}
 		if action.Nonce > 0 {
 			s.senderNonce[action.Sender] = action.Nonce
@@ -346,6 +350,7 @@ func (s *TaskStateStore) applyAction(action TaskAction, allowLegacyResourceProof
 	task.LastAction = action.Action
 	task.LastActionID = action.ID
 	task.LastActionAt = action.Timestamp
+	s.noteGuardLocked(currentHeight, action.ID, action.Sender, action.Nonce) // before the write (task_guards.go)
 	s.actionIDs[action.ID] = struct{}{}
 	if action.Nonce > 0 {
 		s.senderNonce[action.Sender] = action.Nonce
@@ -612,6 +617,7 @@ func (s *TaskStateStore) ChainReplayClone() ChainReplayApplier {
 	for receiptID, proofID := range s.settledPooledReceipts {
 		clone.settledPooledReceipts[receiptID] = proofID
 	}
+	clone.guard = s.guard
 	return clone
 }
 
@@ -649,6 +655,7 @@ func (s *TaskStateStore) RestoreFromChainReplay(from ChainReplayApplier) error {
 	for receiptID, proofID := range other.settledPooledReceipts {
 		settledPooledReceipts[receiptID] = proofID
 	}
+	guard := other.guard
 	other.mu.RUnlock()
 
 	s.mu.Lock()
@@ -659,6 +666,7 @@ func (s *TaskStateStore) RestoreFromChainReplay(from ChainReplayApplier) error {
 	s.pooledRelayBindings = pooledRelayBindings
 	s.settledPooledProofs = settledPooledProofs
 	s.settledPooledReceipts = settledPooledReceipts
+	s.guard = guard
 	return nil
 }
 
