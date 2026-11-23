@@ -407,6 +407,12 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 	// never reaches the applier, so account state is untouched. Inert below
 	// the activation height.
 	poeScope := bp.newPoEScopeLocked(height, txs)
+	// The issuance rule (issuance_rule.go): from its height a funder
+	// transaction that is not the heartbeat or a mining reward, or that takes
+	// the block's funder amounts above the scheduled reward, is dropped with
+	// a TxFailed receipt, so this node never seals a block its followers
+	// refuse. Inert below the activation height.
+	issScope := newIssuanceScope(height)
 
 	setStateRootHeight(bp.applier, height)
 	if bp.preSealBFTRound != nil {
@@ -427,11 +433,16 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
+			if err := issScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
 			if err := spec.ApplyTx(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
 			poeScope.include(tx)
+			issScope.include(tx)
 			outcomes = append(outcomes, localTxOutcome{Tx: tx})
 			included = append(included, tx)
 			totalFees += tx.Fee
@@ -478,11 +489,16 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
+			if err := issScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
 			if err := bp.applier.ApplyTx(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
 			poeScope.include(tx)
+			issScope.include(tx)
 			outcomes = append(outcomes, localTxOutcome{Tx: tx})
 			included = append(included, tx)
 			totalFees += tx.Fee
@@ -731,6 +747,11 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	}
 	if err := VerifyBlockSignature(blk); err != nil {
 		return fmt.Errorf("chain: external block authentication: %w", err)
+	}
+	// The issuance rule (issuance_rule.go): stateless, so it is checked
+	// before the replay copy. Inert below its activation height.
+	if err := CheckBlockIssuance(blk); err != nil {
+		return fmt.Errorf("chain: external block %w", err)
 	}
 	ra, ok := bp.applier.(ChainReplayApplier)
 	if !ok {

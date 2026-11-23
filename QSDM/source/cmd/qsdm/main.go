@@ -1636,6 +1636,12 @@ func main() {
 		logger.Info("rc1113 rules: activation height set", "from_height", cfg.RC1113RulesActivationHeight,
 			"warning", "every node must use this exact value")
 	}
+	// The rc1120 rules (the issuance rule first): one height, 0 = never.
+	chain.SetRC1120RulesHeight(cfg.RC1120RulesActivationHeight)
+	if cfg.RC1120RulesActivationHeight > 0 {
+		logger.Info("rc1120 rules: activation height set", "from_height", cfg.RC1120RulesActivationHeight,
+			"warning", "every node must use this exact value")
+	}
 	chain.SetEnrollmentStateRootActivationHeight(cfg.EnrollmentStateRootActivationHeight)
 	if cfg.EnrollmentStateRootActivationHeight > 0 {
 		logger.Info("Block state root commits mining enrollment side state",

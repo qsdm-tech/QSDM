@@ -209,6 +209,13 @@ type Config struct {
 	// the release like rc1112's 1,190,000, so no node's settings need a change; a non-zero key or env value overrides it.
 	RC1113RulesActivationHeight uint64
 
+	// RC1120RulesActivationHeight is the first height of the rc1120 consensus rules (chain.SetRC1120RulesHeight;
+	// [consensus] rc1120_rules_activation_height or QSDM_RC1120_RULES_ACTIVATION_HEIGHT), the issuance rule first. It
+	// changes what blocks are valid, so every node must use the same value. Unset (or 0) means
+	// RC1120RulesDefaultActivationHeight, compiled into the release like the rc1113 height; a non-zero key or env value
+	// overrides it.
+	RC1120RulesActivationHeight uint64
+
 	// PULSE, the non-custodial mining pool rule (chain.SetPulseParams; [consensus] pulse_* or QSDM_PULSE_*). They
 	// change what blocks are valid, so every node must use the same values. PulseActivationHeight 0 (the default)
 	// means never, and the node then refuses every PULSE transaction and escrow reward.
@@ -542,6 +549,7 @@ func loadConfigFile(path string, cfg *Config) error {
 		cfg.TxContentRootActivationHeight = tomlCfg.Consensus.TxContentRootActivationHeight
 		cfg.EnrollmentStateRootActivationHeight = tomlCfg.Consensus.EnrollmentStateRootActivationHeight
 		cfg.RC1113RulesActivationHeight = tomlCfg.Consensus.RC1113RulesActivationHeight
+		cfg.RC1120RulesActivationHeight = tomlCfg.Consensus.RC1120RulesActivationHeight
 		cfg.PulseActivationHeight = tomlCfg.Consensus.PulseActivationHeight
 		cfg.PulseMaxFeeBPS = tomlCfg.Consensus.PulseMaxFeeBPS
 		cfg.PulsePools = append([]string(nil), tomlCfg.Consensus.PulsePools...)
@@ -670,6 +678,7 @@ func loadConfigFile(path string, cfg *Config) error {
 		cfg.TxContentRootActivationHeight = yamlCfg.Consensus.TxContentRootActivationHeight
 		cfg.EnrollmentStateRootActivationHeight = yamlCfg.Consensus.EnrollmentStateRootActivationHeight
 		cfg.RC1113RulesActivationHeight = yamlCfg.Consensus.RC1113RulesActivationHeight
+		cfg.RC1120RulesActivationHeight = yamlCfg.Consensus.RC1120RulesActivationHeight
 		cfg.PulseActivationHeight = yamlCfg.Consensus.PulseActivationHeight
 		cfg.PulseMaxFeeBPS = yamlCfg.Consensus.PulseMaxFeeBPS
 		cfg.PulsePools = append([]string(nil), yamlCfg.Consensus.PulsePools...)
@@ -715,6 +724,12 @@ func loadConfigFile(path string, cfg *Config) error {
 // RC1113RulesDefaultActivationHeight is the rc1113 rules height of the rc1113 release (owner, 2026-11-15: block
 // 1,230,000, about 29 November 2026). Every node on this release uses it unless its config names another value.
 const RC1113RulesDefaultActivationHeight uint64 = 1_230_000
+
+// RC1120RulesDefaultActivationHeight is the rc1120 rules height of the rc1120 release. Zero means never: the rules are
+// built but off until a release chooses the height, and the release that ships them sets it here, like the rc1113
+// height. A non-zero [consensus] rc1120_rules_activation_height or
+// QSDM_RC1120_RULES_ACTIVATION_HEIGHT overrides it.
+const RC1120RulesDefaultActivationHeight uint64 = 0
 
 // PulseDefaultActivationHeight is the PULSE rule's first height in the rc1114 release (2026-11-16: block 1,210,000,
 // about 26-27 November 2026), applied when [consensus] pulse_activation_height is unset or 0, like the rc1113 rules
@@ -791,6 +806,9 @@ func PulseDefaultPools() []string {
 func applyDefaults(cfg *Config) {
 	if cfg.RC1113RulesActivationHeight == 0 {
 		cfg.RC1113RulesActivationHeight = RC1113RulesDefaultActivationHeight
+	}
+	if cfg.RC1120RulesActivationHeight == 0 {
+		cfg.RC1120RulesActivationHeight = RC1120RulesDefaultActivationHeight
 	}
 	if cfg.PulseActivationHeight == 0 {
 		cfg.PulseActivationHeight = PulseDefaultActivationHeight
@@ -995,6 +1013,12 @@ func applyEnvOverrides(cfg *Config) {
 	if v := strings.TrimSpace(getEnvString("QSDM_RC1113_RULES_ACTIVATION_HEIGHT", "")); v != "" {
 		if h, err := strconv.ParseUint(v, 10, 64); err == nil {
 			cfg.RC1113RulesActivationHeight = h
+		}
+	}
+	if v := strings.TrimSpace(getEnvString("QSDM_RC1120_RULES_ACTIVATION_HEIGHT", "")); v != "" {
+		// Only a non-zero value overrides: "0" must not switch off the release default on one node (a fork).
+		if h, err := strconv.ParseUint(v, 10, 64); err == nil && h != 0 {
+			cfg.RC1120RulesActivationHeight = h
 		}
 	}
 	if v := strings.TrimSpace(getEnvString("QSDM_POE_ACTIVATION_HEIGHT", "")); v != "" {

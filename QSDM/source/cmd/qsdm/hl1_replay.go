@@ -128,6 +128,7 @@ func hl1ReplayConsensusSettings(cfg *config.Config) {
 	chain.SetTxContentRootActivationHeight(cfg.TxContentRootActivationHeight)
 	chain.SetEnrollmentStateRootActivationHeight(cfg.EnrollmentStateRootActivationHeight)
 	chain.SetRC1113RulesHeight(cfg.RC1113RulesActivationHeight)
+	chain.SetRC1120RulesHeight(cfg.RC1120RulesActivationHeight)
 	if err := applyPulseParams(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "hl1 replay: invalid [consensus] pulse_* settings:", err)
 		os.Exit(78)
