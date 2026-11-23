@@ -65,6 +65,14 @@
 #                         Add one permitted external block producer ID. Repeat for
 #                         every known producer. Defaults to comma-separated
 #                         QSDM_AUTHORIZED_BLOCK_PRODUCERS when omitted.
+#                         At least one is required: a validator appends blocks
+#                         made by other nodes, and without a pinned producer it
+#                         refuses to start (exit code 78).
+#   --allow-any-block-producer
+#                         Isolated test networks only: no pinned producer; the
+#                         unit sets QSDM_ALLOW_ANY_BLOCK_PRODUCER=true, so the
+#                         node appends blocks from any producer. Default:
+#                         $QSDM_ALLOW_ANY_BLOCK_PRODUCER or false.
 #   --dry-run             Print what would happen; do not mutate the system.
 #   -h, --help            Show this help and exit.
 #
@@ -119,6 +127,7 @@ TX_CONTENT_ROOT_ACTIVATION_HEIGHT="${QSDM_TX_CONTENT_ROOT_ACTIVATION_HEIGHT:-625
 ENROLLMENT_STATE_ROOT_ACTIVATION_HEIGHT="${QSDM_ENROLLMENT_STATE_ROOT_ACTIVATION_HEIGHT:-625000}"
 STRICT_SECRETS="${QSDM_STRICT_SECRETS:-false}"
 AUTHORIZED_BLOCK_PRODUCERS="${QSDM_AUTHORIZED_BLOCK_PRODUCERS:-}"
+ALLOW_ANY_BLOCK_PRODUCER="${QSDM_ALLOW_ANY_BLOCK_PRODUCER:-false}"
 
 # --- arg parsing ------------------------------------------------------------
 while [[ $# -gt 0 ]]; do
@@ -147,6 +156,7 @@ while [[ $# -gt 0 ]]; do
             fi
             shift 2
             ;;
+        --allow-any-block-producer) ALLOW_ANY_BLOCK_PRODUCER=true; shift ;;
         --dry-run)          DRY_RUN=1; shift ;;
         -h|--help)
             # Print everything between the shebang and the first blank line
@@ -188,6 +198,15 @@ if [[ "$STRICT_SECRETS" == "true" && "$AUTHORIZED_BLOCK_PRODUCER_COUNT" == "0" ]
     die "--strict-secrets requires at least one --authorized-block-producer (or QSDM_AUTHORIZED_BLOCK_PRODUCERS)"
 fi
 
+ALLOW_ANY_BLOCK_PRODUCER="$(qsdm_normalize_bool "QSDM_ALLOW_ANY_BLOCK_PRODUCER" "$ALLOW_ANY_BLOCK_PRODUCER")"
+if [[ "$AUTHORIZED_BLOCK_PRODUCER_COUNT" == "0" && "$ALLOW_ANY_BLOCK_PRODUCER" != "true" ]]; then
+    die "at least one --authorized-block-producer (or QSDM_AUTHORIZED_BLOCK_PRODUCERS) is required: this validator appends blocks made by other nodes and refuses to start without a pinned producer (exit code 78); on an isolated test network only, --allow-any-block-producer lifts that"
+fi
+ALLOW_ANY_BLOCK_PRODUCER_UNIT_ENV=""
+if [[ "$ALLOW_ANY_BLOCK_PRODUCER" == "true" ]]; then
+    ALLOW_ANY_BLOCK_PRODUCER_UNIT_ENV='Environment="QSDM_ALLOW_ANY_BLOCK_PRODUCER=true"'
+fi
+
 # --- pre-flight -------------------------------------------------------------
 if [[ "$(id -u)" -ne 0 ]]; then
     if [[ "$DRY_RUN" == "1" ]]; then
@@ -224,6 +243,7 @@ printf "    bootstrap        = %s\n" "$BOOTSTRAP"
 printf "    qsdm_home        = %s\n" "$QSDM_HOME"
 printf "    strict_secrets   = %s\n" "$STRICT_SECRETS"
 printf "    producer pins    = %s\n" "$AUTHORIZED_BLOCK_PRODUCER_COUNT"
+printf "    any producer     = %s\n" "$ALLOW_ANY_BLOCK_PRODUCER"
 printf "    dry_run          = %s\n" "$DRY_RUN"
 
 # Guard against running against the index-1 primary by mistake.
@@ -390,11 +410,14 @@ WorkingDirectory=${INSTALL_DIR}
 ExecStart=${INSTALL_DIR}/qsdm-validator
 Restart=always
 RestartSec=10
+# A refused start (exit code 78) is a configuration the node will not run with: not restarted.
+RestartPreventExitStatus=78
 
 Environment="CGO_ENABLED=1"
 Environment="LD_LIBRARY_PATH=${INSTALL_DIR}/liboqs_install/lib:${INSTALL_DIR}/liboqs_install/lib64:/usr/local/lib64:/usr/local/lib"
 Environment="CONFIG_FILE=${CONFIG_FILE}"
 Environment="QSDM_LOG_STDOUT=false"
+${ALLOW_ANY_BLOCK_PRODUCER_UNIT_ENV}
 # Restrict WebSocket origins. initialiseWSAllowedOriginsFromEnv
 # (internal/dashboard/websocket.go) returns early when neither this nor
 # QSDM_CORS_ALLOWED_ORIGINS is set, leaving CheckOrigin permissive -- that

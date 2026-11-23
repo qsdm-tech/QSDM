@@ -63,12 +63,19 @@ must remain `0`. A half-configured rollout is refused before a config file is
 written.
 
 Strict production mode also refuses a validator config with an empty
-`authorized_block_producers` list. Development nodes may still use the
-compatibility default, but production validators must pin the known block
-producer IDs that are allowed to publish onto the `qsdm-blocks` gossip topic.
+`authorized_block_producers` list. Since release rc1120 every node that
+appends blocks made by other nodes needs, strict mode or not, either the
+block-maker schedule (`[consensus.producer_transition]`, see
+[Producer transition](PRODUCER_TRANSITION.md)) or the pinned IDs of the
+producers allowed to publish onto the `qsdm-blocks` gossip topic; with
+neither, it refuses to start (exit code 78). A pinned producer's blocks must
+be signed. `QSDM_ALLOW_ANY_BLOCK_PRODUCER=true` lifts the refusal on an
+isolated test network only; never set it on a node that follows a real
+network.
 
 Both Linux installers render the list from
-`QSDM_AUTHORIZED_BLOCK_PRODUCERS`, for example:
+`QSDM_AUTHORIZED_BLOCK_PRODUCERS` and refuse an empty list unless the
+test-network opt-in is set, for example:
 
 ```bash
 QSDM_STRICT_SECRETS=true \
@@ -82,6 +89,9 @@ IDs from reviewed block metadata or the approved network manifest; a bootstrap
 multiaddr is not automatically a producer authorization. Do not turn on strict
 mode with a guessed or stale ID, because that safely stops the node from
 following that producer.
+On an isolated test network, `QSDM_ALLOW_ANY_BLOCK_PRODUCER=true`
+(`install-ubuntu-vps.sh`) or `--allow-any-block-producer`
+(`bring-up-validator.sh`) installs a node without a pinned producer.
 
 ## Phase 1: upgrade and observe
 
