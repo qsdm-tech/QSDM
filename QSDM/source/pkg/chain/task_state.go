@@ -1022,7 +1022,14 @@ func (s *TaskStateStore) validateTaskSubmissionPolicyLocked(task *TaskState, par
 		if err := json.Unmarshal(envelope.Proof, &proof); err != nil {
 			return nil, fmt.Errorf("chain: decode Relay settlement proof: %w", err)
 		}
-		if err := edgepool.VerifySettlementPoolProof(proof); err != nil {
+		// From the rc1120 rules height only a v2 proof settles, paying exactly
+		// what its Relay signed (relay_settlement_v2.go); below it
+		// a v1 proof, as before.
+		if RC1120RulesActiveAt(currentHeight) {
+			if err := checkRelaySettlementV2(action, payload, proof); err != nil {
+				return nil, err
+			}
+		} else if err := edgepool.VerifySettlementPoolProof(proof); err != nil {
 			return nil, fmt.Errorf("chain: verify Relay settlement proof: %w", err)
 		}
 		// From the rc1112 height the proof and receipt ids have one spelling,
@@ -1148,9 +1155,7 @@ func splitPooledSettlementReward(reward float64) (float64, float64, float64, err
 	if math.Abs(dustToBalance(rewardDust)-reward) > taskAmountEpsilon {
 		return 0, 0, 0, errors.New("chain: pooled settlement reward has more than eight decimal places")
 	}
-	contributorDust := rewardDust * 70 / 100
-	motherHiveDust := rewardDust * 15 / 100
-	ecosystemDust := rewardDust - contributorDust - motherHiveDust
+	contributorDust, motherHiveDust, ecosystemDust := pooledSettlementSplitDust(rewardDust)
 	return dustToBalance(contributorDust), dustToBalance(motherHiveDust), dustToBalance(ecosystemDust), nil
 }
 

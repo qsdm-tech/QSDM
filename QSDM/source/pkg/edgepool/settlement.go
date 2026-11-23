@@ -242,7 +242,8 @@ func SettlementProofCanonicalBytes(proof PoolProof) ([]byte, error) {
 
 // VerifySettlementPoolProof verifies the Relay's public-key signature and
 // deterministic proof identity. Consensus performs additional task, wallet,
-// time-window, and global replay checks.
+// time-window, and global replay checks. It accepts v1 proofs only; v2 has
+// VerifySettlementPoolProofV2 (settlement_v2.go).
 func VerifySettlementPoolProof(proof PoolProof) error {
 	if proof.Version != ProtocolVersion {
 		return fmt.Errorf("pool proof version must be %q", ProtocolVersion)
@@ -250,6 +251,23 @@ func VerifySettlementPoolProof(proof PoolProof) error {
 	if proof.SettlementVersion != SettlementProtocolVersion {
 		return fmt.Errorf("settlement proof version must be %q", SettlementProtocolVersion)
 	}
+	if err := verifySettlementProofShape(proof); err != nil {
+		return err
+	}
+	expectedID, err := SettlementProofID(proof)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(expectedID, proof.ProofID) {
+		return errors.New("settlement proof id does not match its canonical contents")
+	}
+	return verifyRelaySignature(proof, SettlementProofCanonicalBytes)
+}
+
+// verifySettlementProofShape is what v1 and v2 check alike between the
+// versions and the proof ID: the Relay identity, resource, wallets, job and
+// unit accounting, the root's shape and the sorted, unique receipt IDs.
+func verifySettlementProofShape(proof PoolProof) error {
 	if err := ValidateWorkerID(proof.CoordinatorID); err != nil {
 		return fmt.Errorf("invalid settlement coordinator: %w", err)
 	}
@@ -297,19 +315,18 @@ func VerifySettlementPoolProof(proof PoolProof) error {
 		seen[canonical] = struct{}{}
 		previous = canonical
 	}
-	expectedID, err := SettlementProofID(proof)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(expectedID, proof.ProofID) {
-		return errors.New("settlement proof id does not match its canonical contents")
-	}
+	return nil
+}
+
+// verifyRelaySignature checks the Relay's ML-DSA-87 signature over the bytes
+// canonical returns for proof (v1 or v2).
+func verifyRelaySignature(proof PoolProof, canonical func(PoolProof) ([]byte, error)) error {
 	publicKeyBytes, _ := hex.DecodeString(proof.RelayPublicKey)
 	signatureBytes, err := hex.DecodeString(proof.RelaySignature)
 	if err != nil || len(signatureBytes) != mldsa87.SignatureSize {
 		return fmt.Errorf("Relay signature must be %d-byte ML-DSA-87 hex", mldsa87.SignatureSize)
 	}
-	canonical, err := SettlementProofCanonicalBytes(proof)
+	message, err := canonical(proof)
 	if err != nil {
 		return err
 	}
@@ -317,7 +334,7 @@ func VerifySettlementPoolProof(proof PoolProof) error {
 	if err := publicKey.UnmarshalBinary(publicKeyBytes); err != nil {
 		return fmt.Errorf("decode Relay public key: %w", err)
 	}
-	if !mldsa87.Verify(&publicKey, canonical, nil, signatureBytes) {
+	if !mldsa87.Verify(&publicKey, message, nil, signatureBytes) {
 		return errors.New("Relay ML-DSA-87 settlement signature did not verify")
 	}
 	return nil
