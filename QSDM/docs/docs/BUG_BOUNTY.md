@@ -120,7 +120,13 @@ path with a greater impact than described here.
    no multi-validator BFT.
 2. Rewards are paid from a synthetic issuance account whose bookkeeping balance
    is far larger than the cap. Issuance is bounded by the emission schedule and
-   the payout-ledger checks, not by that balance. Replacing it is a mainnet gate.
+   the payout-ledger checks, not by that balance. The block producer enforces
+   both; from block 1,320,000 every node also enforces the schedule as a
+   consensus rule: the issuance account may send only mining rewards (and its
+   zero-amount heartbeat), and a block may pay out at most the block reward the
+   schedule sets for its height
+   ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)).
+   Replacing the account is a mainnet gate.
 3. The code ceiling for supply is larger than the published 90,000,000 CELL cap
    ([Genesis Policy v1.0](GENESIS_POLICY_v1.0.md)); aligning the code is
    planned.

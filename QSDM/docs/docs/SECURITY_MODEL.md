@@ -95,8 +95,12 @@ network see [Network status](NETWORK_STATUS.md).
 - Bridge events on the `qsdm-bridge` topic are applied only when they are
   signed by a relayer key on the operator's allowlist, which is empty by
   default. See [Bridge relay authentication](BRIDGE_RELAY_AUTH.md).
-- That producer can, in principle, delay or leave out transactions. It cannot
-  forge your ML-DSA-87 signature, so it cannot spend from your wallet.
+- That producer can, in principle, delay, leave out or reorder transactions;
+  no rule stops that while there is one producer. It cannot forge your
+  ML-DSA-87 signature, and from block 1,320,000 every node refuses a block
+  that moves CELL out of a wallet without its owner's signature or that pays
+  out more than the emission schedule's block reward
+  ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)).
 - Since block 827,000 (12 October 2026, 18:11 UTC) every BFT vote and
   consensus message must carry a valid ML-DSA signature, and unsigned
   consensus traffic is refused. This stops forged consensus messages; it does
