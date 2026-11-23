@@ -715,12 +715,14 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	// accepts an unsigned block below the signed-blocks activation height, and
 	// is self-certifying when signed, so without this an arbitrary peer can
 	// inject a block whose transactions we then replay. Rejecting here also
-	// avoids spending a full clone-and-replay on unauthorized input.
+	// avoids spending a full clone-and-replay on unauthorized input. A pinned
+	// allowlist accepts only signed blocks (checkBlock), as the transition
+	// does at every scheduled height.
 	if bp.producerTransition != nil {
 		if err := validateTransitionBlock(bp.producerEpochs, blk); err != nil {
 			return err
 		}
-	} else if err := bp.externalAuthz.check(blk.ProducerID); err != nil {
+	} else if err := bp.externalAuthz.checkBlock(blk); err != nil {
 		return err
 	}
 

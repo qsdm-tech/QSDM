@@ -1958,6 +1958,16 @@ func main() {
 	if cfg.ProducerTransition != nil && localBlockProduction && consensusSigner.Address() != cfg.ProducerTransition.FinalEpoch().ProducerID {
 		log.Fatal("producer transition: configured local signer is not the approved replacement producer")
 	}
+	// A node that appends other nodes' blocks must know whose blocks they may
+	// be (external_producer_gate.go). Refused before the chain is loaded.
+	allowAnyBlockProducer := envcompat.Truthy(allowAnyBlockProducerEnv, allowAnyBlockProducerEnv)
+	if gateErr := externalProducerGateErr(localBlockProduction, adminProducer.ExternalProducerGateEnforced(), allowAnyBlockProducer); gateErr != nil {
+		fatalRestore("external block producer gate: %v", gateErr)
+	}
+	if !localBlockProduction && !adminProducer.ExternalProducerGateEnforced() {
+		logger.Error("External block producer gate is OPEN: any peer that reaches this node can make it append blocks; for an isolated test network only",
+			"env", allowAnyBlockProducerEnv)
+	}
 	if !localBlockProduction {
 		adminProducer.SetBFTSealGate(liveBFT)
 		adminProducer.SetPreSealBFTRound(func(blk *chain.Block) error {

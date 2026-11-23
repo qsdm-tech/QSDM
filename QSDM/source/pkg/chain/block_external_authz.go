@@ -42,9 +42,15 @@ var ErrExternalProducerNotAuthorized = errors.New("chain: external block produce
 // ID operators already pin as their bootstrap peer, and does not depend on the
 // signed-block activation height being coordinated first.
 //
-// The empty allowlist preserves today's behaviour exactly, so this is additive
-// and a node that does not configure it is byte-identical to before. Callers
-// are expected to log that posture loudly at startup.
+// A pinned list accepts only SIGNED blocks (checkBlock): an unsigned block's
+// ProducerID is an unauthenticated string, so a list of IDs alone cannot tell
+// the pinned producer from any other sender. Every producer has
+// signed its blocks since height 482,566 of the public chain, and the history
+// below that is followed under a producer transition, which pins it by hash.
+//
+// The empty allowlist still authorizes everything in this package. The qsdm
+// binary refuses to start a node that appends external blocks with neither a
+// producer transition nor a pinned list (cmd/qsdm external_producer_gate.go).
 type externalProducerAllowlist struct {
 	mu      sync.RWMutex
 	allowed map[string]struct{}
@@ -78,11 +84,9 @@ func (a *externalProducerAllowlist) enforced() bool {
 	return len(a.allowed) > 0
 }
 
-// check authorizes one producer ID. An unconfigured allowlist authorizes
-// everything, which is the pre-existing behaviour.
-func (a *externalProducerAllowlist) check(producerID string) error {
-	a.mu.RLock()
-	defer a.mu.RUnlock()
+// checkLocked authorizes one producer ID; a.mu must be held. An unconfigured
+// allowlist authorizes everything, which is the pre-existing behaviour.
+func (a *externalProducerAllowlist) checkLocked(producerID string) error {
 	if len(a.allowed) == 0 {
 		return nil
 	}
@@ -90,6 +94,30 @@ func (a *externalProducerAllowlist) check(producerID string) error {
 		return nil
 	}
 	return fmt.Errorf("%w: %q", ErrExternalProducerNotAuthorized, producerID)
+}
+
+// checkBlock authorizes an external block by the allowlist (TryAppendExternalBlock,
+// when no producer transition is configured). A listed ProducerID proves
+// nothing by itself: on an unsigned block it is a string anyone can write, and
+// VerifyBlockSignature accepts an unsigned block wherever
+// SignedBlocksRequiredAt is false. So a pinned list also
+// requires the producer's signature, at every height, and
+// VerifyBlockSignature then checks that signature against the listed
+// ProducerID. Unsigned history (below 482,566 on the public chain) is followed
+// only under a producer transition, which pins it by its SHA-256.
+//
+// An unconfigured allowlist still authorizes everything here; the qsdm binary
+// refuses to start a follower in that state (cmd/qsdm external_producer_gate.go).
+func (a *externalProducerAllowlist) checkBlock(b *Block) error {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	if err := a.checkLocked(b.ProducerID); err != nil {
+		return err
+	}
+	if len(a.allowed) > 0 && !b.ProducerAuth.Signed() {
+		return fmt.Errorf("%w: allowlisted producer %q must sign its blocks", ErrBlockUnsigned, b.ProducerID)
+	}
+	return nil
 }
 
 // snapshot returns the pinned producer IDs, for startup logging and diagnostics.
