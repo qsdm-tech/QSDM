@@ -51,10 +51,12 @@ import (
 // with its owner's signature and mints only up to the schedule.
 //
 // The signatures themselves are verified by each family's applier on replay
-// (the wallet envelope, the task action, PULSE, enrollment, stream and
-// recovery payloads), never by TxSigningHash: a SignedTx signature is dropped
-// before its transaction reaches a block. The one family whose authority was
-// that digest, the plain user transfer, is what R0 refuses.
+// (the wallet envelope, the task action, PULSE, enrollment, stream,
+// recovery and QSDM-20 payloads), never by the SignedTx digest
+// (TxSigningHashV2): a
+// SignedTx signature is dropped before its transaction reaches a block. The
+// one family whose authority was that digest, the plain user transfer, is
+// what R0 refuses.
 
 // The names of the transaction rules: TxRuleError.Rule, the labels of the
 // rc1120 shadow counts and of the history scan. Each R4 candidate clause has a

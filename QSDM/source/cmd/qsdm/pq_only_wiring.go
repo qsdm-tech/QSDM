@@ -3,14 +3,15 @@ package main
 // pq_only_wiring.go: the node-process surface of the Ed25519 retirement
 // (pkg/chain/txsig.go and pkg/chain/stream_ed25519_retirement.go):
 // qsdm_tx_gossip_ed25519_rejected_total and
-// qsdm_stream_ed25519_retirement_height.
+// qsdm_stream_ed25519_retirement_height; and, since rc1120, the retired v1
+// SignedTx digest: qsdm_tx_gossip_sig_v1_rejected_total.
 
 import (
 	"github.com/blackbeardONE/QSDM/pkg/chain"
 	"github.com/blackbeardONE/QSDM/pkg/monitoring"
 )
 
-// pqOnlyMetricsCollector exports the Ed25519 SignedTx refusals and the
+// pqOnlyMetricsCollector exports the Ed25519 and v1 SignedTx refusals and the
 // configured stream session-key retirement height.
 func pqOnlyMetricsCollector() monitoring.MetricCollector {
 	return func() []monitoring.Metric {
@@ -18,6 +19,9 @@ func pqOnlyMetricsCollector() monitoring.MetricCollector {
 			{Name: "qsdm_tx_gossip_ed25519_rejected_total", Type: monitoring.MetricCounter,
 				Help:  "SignedTx refused because Ed25519 transaction signatures are retired (ML-DSA-87 only)",
 				Value: float64(chain.TxSigEd25519Rejected())},
+			{Name: "qsdm_tx_gossip_sig_v1_rejected_total", Type: monitoring.MetricCounter,
+				Help:  "SignedTx refused because the v1 signing digest is retired (sign TxSigningHashV2, sig_version 2)",
+				Value: float64(chain.TxSigV1Rejected())},
 			{Name: "qsdm_stream_ed25519_retirement_height", Type: monitoring.MetricGauge,
 				Help:  "Configured height from which CELL stream opens (Ed25519 session keys) are refused (0 = not scheduled)",
 				Value: float64(chain.StreamEd25519RetirementHeight())},

@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -190,6 +191,17 @@ func TestTxGossip_ContentFaultsAreStillCharged(t *testing.T) {
 			stx.Signature[0] ^= 0xff
 			raw, _ := json.Marshal(stx)
 			return raw
+		}},
+		// rc1120: a SignedTx without sig_version is a v1 signature (chain.ErrTxSigV1Retired), the author's choice.
+		{"v1 signature (retired digest)", func(t *testing.T, sign func(*mempool.Tx) *chain.SignedTx, sender string) []byte {
+			stx := sign(&mempool.Tx{ID: "v1-sig", Sender: sender, Recipient: "bob", Amount: 0.1, Fee: stateRefusalFee, Nonce: 0})
+			stx.SigVersion = 0
+			raw, _ := json.Marshal(stx)
+			out := []byte(strings.Replace(string(raw), `,"sig_version":0`, "", 1))
+			if len(out) == len(raw) {
+				t.Fatalf("no sig_version field to remove: %s", raw)
+			}
+			return out
 		}},
 		{"fee below the floor", func(t *testing.T, sign func(*mempool.Tx) *chain.SignedTx, sender string) []byte {
 			return stateRefusalRaw(t, sign, &mempool.Tx{ID: "low-fee", Sender: sender, Recipient: "bob", Amount: 0.1, Fee: stateRefusalFee / 2, Nonce: 0})

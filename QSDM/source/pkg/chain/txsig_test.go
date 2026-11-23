@@ -33,7 +33,8 @@ func ed25519SignedTx(t *testing.T, id string) *SignedTx {
 	}
 	sum := sha256.Sum256(pub)
 	tx := &mempool.Tx{ID: id, Sender: hex.EncodeToString(sum[:]), Recipient: "bob", Amount: 1, Fee: 1, Nonce: 0}
-	return &SignedTx{Tx: tx, Signature: ed25519.Sign(priv, TxSigningHash(tx)), PublicKey: pub, Algorithm: SigEd25519}
+	return &SignedTx{Tx: tx, Signature: ed25519.Sign(priv, TxSigningHashV2(tx)), PublicKey: pub, Algorithm: SigEd25519,
+		SigVersion: TxSigVersionV2}
 }
 
 // Ed25519 is retired: a correctly signed, sender-bound Ed25519 SignedTx is
@@ -223,8 +224,8 @@ func TestSigVerifier_MLDSA_WrongSignatureLength(t *testing.T) {
 
 func TestTxSigningHash_Deterministic(t *testing.T) {
 	tx := &mempool.Tx{ID: "tx1", Sender: "alice", Recipient: "bob", Amount: 10, Fee: 1, Nonce: 5}
-	h1 := TxSigningHash(tx)
-	h2 := TxSigningHash(tx)
+	h1 := TxSigningHashV2(tx)
+	h2 := TxSigningHashV2(tx)
 	if string(h1) != string(h2) {
 		t.Fatal("signing hash should be deterministic")
 	}
@@ -233,7 +234,7 @@ func TestTxSigningHash_Deterministic(t *testing.T) {
 func TestTxSigningHash_DifferentForDifferentTxs(t *testing.T) {
 	tx1 := &mempool.Tx{ID: "tx1", Sender: "alice", Recipient: "bob", Amount: 10, Fee: 1, Nonce: 0}
 	tx2 := &mempool.Tx{ID: "tx2", Sender: "alice", Recipient: "bob", Amount: 10, Fee: 1, Nonce: 0}
-	if string(TxSigningHash(tx1)) == string(TxSigningHash(tx2)) {
+	if string(TxSigningHashV2(tx1)) == string(TxSigningHashV2(tx2)) {
 		t.Fatal("different tx IDs should produce different hashes")
 	}
 }
@@ -241,11 +242,11 @@ func TestTxSigningHash_DifferentForDifferentTxs(t *testing.T) {
 func TestTxSigningHash_IncludesContractIDWhenSet(t *testing.T) {
 	base := &mempool.Tx{ID: "tx1", Sender: "alice", Recipient: "bob", Amount: 10, Fee: 1, Nonce: 0}
 	withCID := &mempool.Tx{ID: "tx1", Sender: "alice", Recipient: "bob", Amount: 10, Fee: 1, Nonce: 0, ContractID: "c-1"}
-	if string(TxSigningHash(base)) == string(TxSigningHash(withCID)) {
+	if string(TxSigningHashV2(base)) == string(TxSigningHashV2(withCID)) {
 		t.Fatal("contract_id should change signing hash when set")
 	}
 	empty := &mempool.Tx{ID: "tx1", Sender: "alice", Recipient: "bob", Amount: 10, Fee: 1, Nonce: 0, ContractID: ""}
-	if string(TxSigningHash(base)) != string(TxSigningHash(empty)) {
+	if string(TxSigningHashV2(base)) != string(TxSigningHashV2(empty)) {
 		t.Fatal("empty contract_id should match omitted for signing hash")
 	}
 }
