@@ -2,6 +2,7 @@ package networking
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/blackbeardONE/QSDM/pkg/chain"
@@ -71,11 +72,12 @@ func (ti *TxGossipIngress) handleEnrollmentEnvelope(peerID string, payload []byt
 	if ti.pool == nil {
 		return chain.GossipRejected, fmt.Errorf("transaction mempool unavailable")
 	}
+	// The envelope decodes and its signature verifies, so a refusal
+	// here (already held, another at that nonce, a full pool, the registry or
+	// balance as this node sees them) is this node's state: no penalty. An
+	// honest relay re-publishes, signed as itself, every envelope it admitted.
 	if err := ti.pool.Add(tx); err != nil {
-		if ti.rep != nil {
-			ti.rep.RecordEvent(peerID, EventInvalidTx, 0)
-		}
-		return chain.GossipRejected, fmt.Errorf("enrollment gossip admission failed: %w", err)
+		return chain.GossipRejected, chain.MarkLocalState(fmt.Errorf("enrollment gossip admission failed: %w", err))
 	}
 	if ti.rep != nil {
 		ti.rep.RecordEvent(peerID, EventValidTx, 0)
@@ -96,10 +98,14 @@ func (ti *TxGossipIngress) handleSignedTx(peerID string, payload []byte, stx *ch
 	}
 	verdict, err := ti.validator.HandleIncoming(ti.pool, stx)
 	if ti.rep != nil {
-		switch verdict {
-		case chain.GossipAccepted:
+		switch {
+		case verdict == chain.GossipAccepted:
 			ti.rep.RecordEvent(peerID, EventValidTx, 0)
-		case chain.GossipRejected:
+		case verdict == chain.GossipRejected && !errors.Is(err, chain.ErrGossipLocalState):
+			// Only content faults are charged. A refusal that
+			// depends on this node's state (a copy of a transaction it holds,
+			// a stale nonce, the balance, the pool) is not: the relay that
+			// re-published a transaction it admitted is its author here.
 			ti.rep.RecordEvent(peerID, EventInvalidTx, 0)
 		}
 	}
