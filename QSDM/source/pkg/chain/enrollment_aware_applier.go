@@ -59,6 +59,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 
@@ -323,6 +324,22 @@ func (a *EnrollmentAwareApplier) ApplyTx(tx *mempool.Tx) error {
 	}
 	if tx.ContractID == WalletTransferContractID {
 		return ApplyWalletTransferTx(a.accounts, tx)
+	}
+	// What reaches this point, a plain transfer or a contract no branch above
+	// routes, moves a balance with no signature. From the rc1120 rules height
+	// only the funder heartbeat may (R0, tx_rules.go). Blocks are refused for
+	// it before replay (CheckBlockTxRules) and the producer drops such a
+	// transaction (txRuleScope); this is the same rule inside the applier. It
+	// needs the height of the block being applied: with no height function it
+	// leaves the decision to those block checks, which use the block's own
+	// height.
+	if RC1120RulesHeight() != 0 && !(tx.ContractID == "" && tx.Sender == MiningRewardFunderAddress && isFunderHeartbeat(tx)) {
+		if h, ok := a.currentHeight(); ok && RC1120RulesActiveAt(h) {
+			if tx.ContractID == "" {
+				return refuseTx(RC1120RuleFamily, tx, fmt.Sprintf("a plain transfer from %q at height %d", tx.Sender, h))
+			}
+			return refuseTx(RC1120RuleFamily, tx, fmt.Sprintf("contract %q has no applier at height %d", tx.ContractID, h))
+		}
 	}
 	return a.accounts.ApplyTx(tx)
 }

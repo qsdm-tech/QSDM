@@ -352,14 +352,17 @@ func TestIssuanceRule_FollowerAcceptsScheduledReward(t *testing.T) {
 }
 
 // The producer drops a funder transaction the rule refuses (TxFailed), so it
-// never seals a block its followers refuse; other transactions still seal.
+// never seals a block its followers refuse; other transactions still seal. The
+// other transaction is a signed wallet transfer: from the same height the
+// transaction rules refuse a plain one (tx_rules.go, R0).
 func TestIssuanceRule_ProducerDropsOverScheduleReward(t *testing.T) {
 	setIssuanceRuleForTest(t, 1)
 	p := newIssuanceNode(t)
+	env, transfer := signedWalletTransfer(t)
+	p.accounts.Credit(env.Sender, 10)
 	p.produce(t, funderHeartbeat(0))
-	blk := p.produce(t, funderReward(1, "overpaid", 90_000_001),
-		&mempool.Tx{ID: "alice-pays", Sender: "alice", Recipient: "bob", Amount: 1, Nonce: 0})
-	if len(blk.Transactions) != 1 || blk.Transactions[0].ID != "alice-pays" {
+	blk := p.produce(t, funderReward(1, "overpaid", 90_000_001), transfer)
+	if len(blk.Transactions) != 1 || blk.Transactions[0].ID != transfer.ID {
 		t.Fatalf("block 1 holds %d txs", len(blk.Transactions))
 	}
 	if balanceOf(p.accounts, "overpaid") != 0 {

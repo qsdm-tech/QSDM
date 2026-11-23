@@ -413,6 +413,12 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 	// a TxFailed receipt, so this node never seals a block its followers
 	// refuse. Inert below the activation height.
 	issScope := newIssuanceScope(height)
+	// The rc1120 transaction rules (tx_rules.go): from their height a
+	// transaction outside the families a block may carry, an unsigned task
+	// action, or one with a negative or non-finite amount or fee (or a task
+	// fee) is dropped with a TxFailed receipt, so this node never seals a
+	// block its followers refuse. Inert below the activation height.
+	txScope := newTxRuleScope(height)
 
 	setStateRootHeight(bp.applier, height)
 	if bp.preSealBFTRound != nil {
@@ -434,6 +440,10 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				continue
 			}
 			if err := issScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
+			if err := txScope.check(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
@@ -490,6 +500,10 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				continue
 			}
 			if err := issScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
+			if err := txScope.check(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
@@ -751,6 +765,12 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	// The issuance rule (issuance_rule.go): stateless, so it is checked
 	// before the replay copy. Inert below its activation height.
 	if err := CheckBlockIssuance(blk); err != nil {
+		return fmt.Errorf("chain: external block %w", err)
+	}
+	// The rc1120 transaction rules (tx_rules.go): every transaction must
+	// belong to a family a block may carry and have its shape; stateless,
+	// so also before the replay copy. Inert below the activation height.
+	if err := CheckBlockTxRules(blk); err != nil {
 		return fmt.Errorf("chain: external block %w", err)
 	}
 	ra, ok := bp.applier.(ChainReplayApplier)
