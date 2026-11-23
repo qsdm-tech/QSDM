@@ -725,11 +725,11 @@ func loadConfigFile(path string, cfg *Config) error {
 // 1,230,000, about 29 November 2026). Every node on this release uses it unless its config names another value.
 const RC1113RulesDefaultActivationHeight uint64 = 1_230_000
 
-// RC1120RulesDefaultActivationHeight is the rc1120 rules height of the rc1120 release. Zero means never: the rules are
-// built but off until a release chooses the height, and the release that ships them sets it here, like the rc1113
-// height. A non-zero [consensus] rc1120_rules_activation_height or
-// QSDM_RC1120_RULES_ACTIVATION_HEIGHT overrides it.
-const RC1120RulesDefaultActivationHeight uint64 = 0
+// RC1120RulesDefaultActivationHeight is the rc1120 rules height of the rc1120 release: block 1,320,000, about
+// 9 December 2026. Every node on this release uses it unless its config names another value, like the rc1113
+// height: a non-zero [consensus] rc1120_rules_activation_height or QSDM_RC1120_RULES_ACTIVATION_HEIGHT overrides it,
+// and 0 (key or env) cannot switch it off.
+const RC1120RulesDefaultActivationHeight uint64 = 1_320_000
 
 // PulseDefaultActivationHeight is the PULSE rule's first height in the rc1114 release (2026-11-16: block 1,210,000,
 // about 26-27 November 2026), applied when [consensus] pulse_activation_height is unset or 0, like the rc1113 rules

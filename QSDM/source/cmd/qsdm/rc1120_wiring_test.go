@@ -1,8 +1,8 @@
 package main
 
 // rc1120 wiring: the one rc1120 rules height reaches the chain from the node's config on both paths that apply
-// consensus settings (the live boot in main() and the hl1 replay, which snapshot import shares). The release default
-// stays 0 (never) until the height is chosen.
+// consensus settings (the live boot in main() and the hl1 replay, which snapshot import shares). Unset, it is the
+// release default 1,320,000.
 
 import (
 	"regexp"
@@ -39,8 +39,12 @@ func TestRC1120RulesHeightReachesChainThroughReplaySettings(t *testing.T) {
 	t.Setenv("QSDM_RC1120_RULES_ACTIVATION_HEIGHT", "")
 	chain.SetRC1120RulesHeight(77)
 	hl1ReplayConsensusSettings(rc1113LoadCfg(t, "[consensus]\n"))
-	if got := chain.RC1120RulesHeight(); got != config.RC1120RulesDefaultActivationHeight {
+	got := chain.RC1120RulesHeight()
+	if got != config.RC1120RulesDefaultActivationHeight {
 		t.Fatalf("unset: chain height %d, want the release default %d", got, config.RC1120RulesDefaultActivationHeight)
+	}
+	if got != 1_320_000 {
+		t.Fatalf("unset: chain height %d, want 1320000", got)
 	}
 }
 
@@ -60,6 +64,18 @@ func TestRC1120RulesHeightSetInMainFromConfig(t *testing.T) {
 	prop := strings.Index(src, "blockPropagator = bp")
 	if m < 0 || set < m || prop < 0 || set > prop {
 		t.Fatalf("SetRC1120RulesHeight is not in main() before the block propagator starts (main %d, set %d, propagator %d)", m, set, prop)
+	}
+}
+
+// The release kit reads the producer's boot line "rc1120 rules: activation height set" (from_height 1320000): main()
+// prints it once, right after it sets the height, with the same config value.
+func TestRC1120RulesBootLineInMain(t *testing.T) {
+	src := rc1113MainSource(t)
+	const want = "\tchain.SetRC1120RulesHeight(cfg.RC1120RulesActivationHeight)\n" +
+		"\tif cfg.RC1120RulesActivationHeight > 0 {\n" +
+		"\t\tlogger.Info(\"rc1120 rules: activation height set\", \"from_height\", cfg.RC1120RulesActivationHeight,\n"
+	if strings.Count(src, want) != 1 || strings.Count(src, "rc1120 rules: activation height set") != 1 {
+		t.Fatal("main.go does not print the rc1120 boot line once, with from_height from the config, right after it sets the height")
 	}
 }
 
