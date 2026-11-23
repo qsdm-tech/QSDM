@@ -73,6 +73,7 @@ type consensusAuthPosture struct {
 	signedMessageActivationHeight       uint64
 	taskActionSignatureActivationHeight uint64
 	txContentRootActivationHeight       uint64
+	rc1120RulesActivationHeight         uint64
 }
 
 // ConsensusAuthInfo is the public consensus-authentication posture embedded in
@@ -119,6 +120,19 @@ type ConsensusAuthInfo struct {
 	// the next block accepts them.
 	QSDM20ActivationHeight uint64 `json:"qsdm20_activation_height"`
 	QSDM20Active           bool   `json:"qsdm20_active"`
+	// RC1120RulesActivationHeight is the first height of the rc1120
+	// consensus rules: the issuance rule and the follower transaction rules
+	// (0 = not scheduled). RC1120RulesActive reports whether they govern the
+	// next block.
+	RC1120RulesActivationHeight uint64 `json:"rc1120_rules_activation_height"`
+	RC1120RulesActive           bool   `json:"rc1120_rules_active"`
+	// RC1120ShadowRefusals counts the blocks this node committed below the
+	// rc1120 rules height that those rules would refuse (shadow mode, since
+	// this process started); it must stay 0 until the height.
+	// RC1120ShadowChecked counts the blocks shadow mode checked, so a node
+	// where it is not running shows 0 checked rather than a bare 0.
+	RC1120ShadowRefusals uint64 `json:"rc1120_shadow_refusals"`
+	RC1120ShadowChecked  uint64 `json:"rc1120_shadow_checked"`
 }
 
 // MiningInfo advertises the validator's mining-consensus posture so
@@ -371,19 +385,23 @@ func (h *Handlers) SetChainTipSource(fn func() uint64) {
 }
 
 // SetConsensusAuthPosture records the operator's consensus-authentication
-// configuration for the public status endpoint.
-func (h *Handlers) SetConsensusAuthPosture(requireSignedVotes bool, signedMessageActivationHeight, taskActionSignatureActivationHeight, txContentRootActivationHeight uint64) {
+// configuration for the public status endpoint. rc1120RulesActivationHeight is
+// the node's rc1120 rules height (config RC1120RulesActivationHeight, the value
+// main() gives chain.SetRC1120RulesHeight).
+func (h *Handlers) SetConsensusAuthPosture(requireSignedVotes bool, signedMessageActivationHeight, taskActionSignatureActivationHeight, txContentRootActivationHeight, rc1120RulesActivationHeight uint64) {
 	h.consensusAuthPosture = consensusAuthPosture{
 		requireSignedVotes:                  requireSignedVotes,
 		signedMessageActivationHeight:       signedMessageActivationHeight,
 		taskActionSignatureActivationHeight: taskActionSignatureActivationHeight,
 		txContentRootActivationHeight:       txContentRootActivationHeight,
+		rc1120RulesActivationHeight:         rc1120RulesActivationHeight,
 	}
 }
 
 func (h *Handlers) buildConsensusAuthInfo(chainTip uint64) ConsensusAuthInfo {
 	posture := h.consensusAuthPosture
 	signedConsensusActive := posture.requireSignedVotes && signedConsensusRequiredAt(chainTip, posture.signedMessageActivationHeight)
+	shadow := chain.RC1120ShadowStats()
 	return ConsensusAuthInfo{
 		SignedConsensusSupported:            true,
 		RequireSignedVotes:                  posture.requireSignedVotes,
@@ -405,6 +423,10 @@ func (h *Handlers) buildConsensusAuthInfo(chainTip uint64) ConsensusAuthInfo {
 		StreamEd25519SessionKeysRetired:     chain.StreamEd25519SessionKeysRetiredAt(chainTip + 1),
 		QSDM20ActivationHeight:              chain.QSDM20ActivationHeight(),
 		QSDM20Active:                        chain.QSDM20ActiveAt(chainTip + 1),
+		RC1120RulesActivationHeight:         posture.rc1120RulesActivationHeight,
+		RC1120RulesActive:                   activeForNextBlock(chainTip, posture.rc1120RulesActivationHeight),
+		RC1120ShadowRefusals:                shadow.BlocksRefused,
+		RC1120ShadowChecked:                 shadow.BlocksChecked,
 	}
 }
 
@@ -414,6 +436,12 @@ func signedConsensusRequiredAt(chainTip, activation uint64) bool {
 
 func activationReached(chainTip, activation uint64) bool {
 	return activation > 0 && chainTip >= activation
+}
+
+// activeForNextBlock reports whether a rule from height activation (0 = not
+// scheduled) governs the block after chainTip, like the PoE and PULSE fields.
+func activeForNextBlock(chainTip, activation uint64) bool {
+	return activation > 0 && chainTip >= activation-1
 }
 
 // formatDustAsCell converts a dust amount into a CELL-denominated decimal
