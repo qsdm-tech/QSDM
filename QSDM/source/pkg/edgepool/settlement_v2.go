@@ -135,6 +135,49 @@ func SettlementProofCanonicalBytesV2(proof PoolProof) ([]byte, error) {
 	})
 }
 
+// ErrSettlementNotCanonical refuses a v2 proof whose payout wallets, Relay
+// public key or receipt root are not spelled in lowercase hexadecimal
+// (the letter case is otherwise outside the signature).
+var ErrSettlementNotCanonical = errors.New("settlement proof wallets, Relay key and receipt root must be lowercase hex")
+
+// checkSettlementSpellingV2: the identity a Relay signs lowercases
+// the three payout wallets, its public key and the receipt root
+// (settlementIdentity), so their letter case is not signed. The chain credits
+// the wallets by their exact spelling (AccountStore keys), so a submitter
+// could re-spell a wallet in uppercase under the Relay's untouched signature
+// and the share would land in an account no key can spend. A v2 proof must
+// therefore carry these fields exactly as signed: lowercase hex, nothing
+// around them. The Relay already writes them that way (BindSettlement
+// lowercases the wallets; keys and roots come from hex.EncodeToString).
+func checkSettlementSpellingV2(proof PoolProof) error {
+	for _, f := range []struct{ name, value string }{
+		{"contributor wallet", proof.ContributorWallet},
+		{"Mother Hive wallet", proof.MotherHiveWallet},
+		{"ecosystem wallet", proof.EcosystemWallet},
+		{"Relay public key", proof.RelayPublicKey},
+		{"receipt root", proof.ReceiptRoot},
+	} {
+		if !isLowerHex(f.value) {
+			return fmt.Errorf("%w: %s", ErrSettlementNotCanonical, f.name)
+		}
+	}
+	return nil
+}
+
+// isLowerHex reports whether s is non-empty lowercase hexadecimal only.
+func isLowerHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= '0' && c <= '9' || c >= 'a' && c <= 'f') {
+			return false
+		}
+	}
+	return true
+}
+
 // addUint64s adds without overflow (ok false on overflow).
 func addUint64s(values ...uint64) (sum uint64, ok bool) {
 	for _, v := range values {
@@ -161,6 +204,9 @@ func VerifySettlementPoolProofV2(proof PoolProof) error {
 		return fmt.Errorf("settlement proof version must be %q", SettlementProtocolVersionV2)
 	}
 	if err := verifySettlementProofShape(proof); err != nil {
+		return err
+	}
+	if err := checkSettlementSpellingV2(proof); err != nil {
 		return err
 	}
 	if proof.TaskID == "" || proof.TaskID != strings.TrimSpace(proof.TaskID) {
