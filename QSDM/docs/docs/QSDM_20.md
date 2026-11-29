@@ -212,12 +212,21 @@ Submit:
   `GET /api/v1/receipts/{tx_id}`) and the token id (for a create, the id the new token gets). The
   sender's current nonce is the `nonce` of `GET /api/v1/mining/account?address={address}`.
 
+A producer with a configured activation height accepts signed submissions once the next block can
+include tokens. A read-only follower serves token and receipt reads. Use the producer's API to
+submit a transaction.
+
+For browser submission, set `QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS` on the serving producer to a
+comma-separated list of exact origins, for example `https://blackbeard.finance`. This setting
+allows only `POST /api/v1/qsdm20/submit` and its CORS preflight with `Content-Type`. Browser callers
+should omit credentials. The sender's wallet signature authorizes the transaction.
+
 The full request and response shapes are in `openapi.yaml`.
 
 ## Wallets and tools
 
-Three tools build, sign and submit token transactions today. They work against any node, and the
-node refuses the transactions until the activation height:
+Three tools build, sign and submit token transactions. Reads work against any token-capable node
+and the producer accepts submissions once the next block reaches the activation height:
 
 - the Go SDK (`QSDM/source/sdk/go`): `SendQSDM20`, or `PrepareQSDM20`, `SignQSDM20` and
   `SubmitQSDM20` one at a time, with any ML-DSA-87 signer (`TransferSigner`), plus
@@ -231,7 +240,8 @@ All three are checked against one set of test vectors,
 `QSDM/source/sdk/go/testdata/qsdm20_vectors.json`: token ids, signing encodings, digests and
 transaction ids, and payloads a node refuses. A node test computes every value in that file with
 the node's own code and fails if the file differs, so a client that matches the vectors signs what
-nodes verify. QSDM Hive and the browser wallet do not sign token transactions yet.
+nodes verify. The QSDM Hive 1.4.27 Windows release bundles `qsdmcli` for local token signing. Use
+`wallet sign-token-tx` to sign a draft from a browser app, then import the signed JSON for review.
 
 ## Not in version 1
 
