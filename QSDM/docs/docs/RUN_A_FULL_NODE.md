@@ -401,6 +401,25 @@ in the table only up to the block maker whose hand-over block the node has, and 
   schedule that changes an earlier block maker, so the history your node holds stays as it is; but a new block maker
   is exactly what a schedule adds, and a wrong one would make your node follow the wrong chain from that block on.
 
+## When a release schedules QSDM-20
+
+Verify the release signature as in step 2. Check `consensus.qsdm20_activation_height` in the
+verified `follower-manifest.json`. A value of `0` keeps QSDM-20 disabled. For a new install, the
+installer checks that the downloaded `fullnode-core.toml` uses the manifest's height before it
+imports a snapshot.
+
+For an existing node, stop `qsdm-follower` and back up its binary and `/etc/qsdm-follower/core.toml`.
+Install the verified binary as described below. Add or update only `qsdm20_activation_height` in
+the existing `[consensus]` table using the manifest's value. If the service sets
+`QSDM_QSDM20_ACTIVATION_HEIGHT`, remove the override or set it to the same value. Keep the existing
+producer schedule, checkpoint, and state directory.
+
+Start the node and compare `consensus_auth.qsdm20_activation_height` in the local and public
+`GET /api/v1/status` responses with the manifest. `consensus_auth.qsdm20_active` reports whether
+the next block accepts token transactions. Complete the [follow check](#7-check-it-against-the-network)
+afterwards. After token blocks are in the local journal, keep a token-capable binary and the same
+activation height when restarting or recovering the node.
+
 ## Keeping up to date
 
 New node releases and fresh snapshots are announced on qsdm.tech/fullnode.html. The snapshot is only needed for the
