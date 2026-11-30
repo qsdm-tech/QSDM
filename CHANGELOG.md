@@ -315,6 +315,18 @@ from 2026-04-22 on.
 
 ### Changed
 
+- **2026-11-30: release rc1120 (the rc1120 rules from block 1,320,000).** The producer has
+  run release rc1120 since 2026-11-30 05:09 UTC (mining paused 7 minutes). From block
+  1,320,000 a block may carry only the known transaction kinds, every task action must be
+  signed, amounts and fees must be finite and not negative, the mining rewards in a block
+  may add up to at most the schedule's block reward, the task and recovery-capsule replay
+  guards are part of the state root, and a Relay settlement must carry a version 2 proof
+  ([Consensus rules](QSDM/docs/docs/CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)).
+  A node that appends blocks made by other nodes refuses to start (exit code 78) without
+  the block-maker schedule or a pinned producer; the example configurations, both validator
+  installers and `config/qsdm.service` (`RestartPreventExitStatus=78`) follow this, and
+  `openapi.yaml` describes the `consensus_auth` fields of the status.
+  - Full-node operators: install `fullnode-rc1120` before block 1,320,000.
 - **2026-11-16: release rc1114 (the PULSE rule from block 1,210,000).** The producer has
   run release rc1114 since 2026-11-16 10:13 UTC (mining paused 6 minutes). From block
   1,210,000 mining pools settle on chain without holding CELL: members' rewards

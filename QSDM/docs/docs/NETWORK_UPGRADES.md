@@ -30,6 +30,7 @@ upgrades harden that pilot network; they do not change its stage. See
 | About 2026-11-24 (scheduled) | 1,190,000 | The rc1112 rules: Relay settlements only on the built-in resource tasks and with one spelling of their IDs, no case look-alikes of reserved task IDs or of enrolled GPUs, no reward for an unverified custom-task submit, and a free enrollment that earned nothing in 7 days is removed ([Consensus rules](CONSENSUS_RULES.md#the-rc1112-rules-from-block-1190000)) | **Yes**, full-node operators: run fullnode-rc1112 or newer before this height; an older node stops there |
 | About 2026-11-21 (scheduled) | 1,160,000 | A transaction ID names one transaction, whatever its contract: a block that repeats a committed ID is invalid ([Consensus rules](CONSENSUS_RULES.md#transaction-id-uniqueness-from-block-1160000)) | **Yes**, full-node operators: run fullnode-rc1111 or newer before this height |
 | About 2026-11-19 (scheduled) | 1,150,000 | Only a task's catalog manager may migrate it: a block with any other `migrate` is invalid ([Consensus rules](CONSENSUS_RULES.md#task-migrate-authorization-from-block-1150000)) | **Yes**, full-node operators: run fullnode-rc1110 or newer before this height |
+| 2026-11-30 05:09 | node release | Release rc1120: blocks follow the rc1120 rules from 1,320,000, and until then every node on rc1120 counts what they would refuse; a node that appends other nodes' blocks needs the block-maker schedule or a pinned producer (exit code 78); signed transaction gossip uses a version 2 digest; gossip penalties only for transactions invalid in themselves. Mining paused 7 minutes. Full nodes: fullnode-rc1120 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,320,000 |
 | 2026-11-16 10:13 | node release | Release rc1114: the PULSE pool rule from block 1,210,000 (only the pool at qsdm.tech/pool is authorized; fee capped at 3 %); the mempool refuses an over-cap settlement and an early reclaim. Mining paused 6 minutes. Full nodes: fullnode-rc1114 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,210,000 |
 | 2026-11-16 04:29 | node release | Release rc1113: block propagation keeps a block that arrives before its parent and applies it when the gap fills; gossip penalties go to the peer that wrote a message, and a peer ban ends after 24 hours; gossip carries only the transaction types peers relay; a task-action entry is at most 4 KB; blocks enforce the rc1113 rule from 1,230,000. Mining paused 6 minutes. Full nodes: fullnode-rc1113 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,230,000 |
 | 2026-11-15 12:23 | node release | Release rc1112: the producer's admission applies the rc1112 rules at once and accepts each proof-of-work solution once, whoever submits it; blocks enforce the rules from 1,190,000. Mining paused 5 minutes. Full nodes: fullnode-rc1112 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,190,000 |
@@ -61,6 +62,33 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-11 13:18 | 816,600 | Proof-of-Entanglement enforced | **Yes**, if you send CELL with old software |
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
+
+## 2026-11-30: release rc1120, and the rc1120 rules from block 1,320,000
+
+- **When:** node release `hardened-legacy-20261123-d7ffcd4-hl2-edge-go12611-ids-pqe-rc1120`,
+  switched in 2026-11-30 05:09 UTC; mining paused 7 minutes. The rc1120
+  rules become consensus rules at block **1,320,000** (about 9 December 2026
+  at 10-second blocks).
+- **What changed** ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)):
+  from block 1,320,000 a block may carry only the known transaction kinds,
+  every task action must be signed, amounts and fees must be finite and not
+  negative, the mining rewards in a block may add up to at most the
+  schedule's block reward, the task and recovery-capsule replay guards are
+  part of the state root, and a Relay settlement must carry a version 2
+  proof, which binds the payout to the amounts its Relay signed. Until that
+  block every node on rc1120 counts what the rules would refuse
+  (`consensus_auth.rc1120_shadow_refusals`; it should stay `0`). Without a
+  height: a node that appends blocks made by other nodes refuses to start
+  (exit code 78) without the block-maker schedule or a pinned producer;
+  signed transaction gossip uses a version 2 digest, which no wallet signs;
+  and a gossip peer is penalized only for a transaction invalid in itself.
+  rc1120 follows releases rc1115 to rc1119 (17 to 20 November 2026): the
+  producer's fixes and, in rc1119, the network-funded rewards from block
+  1,210,000 (`fullnode-rc1119`). Same Go 1.26.11 and modules as rc1119.
+- **What you have to do:** nothing as a wallet holder, miner or task
+  publisher. Full-node operators: install `fullnode-rc1120` (the same
+  `qsdm`) before block 1,320,000; a node on an older release stops following
+  the network there.
 
 ## 2026-11-23: QSDM Hive 1.4.27
 

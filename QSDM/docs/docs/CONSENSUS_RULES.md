@@ -1,7 +1,8 @@
 # Consensus rules
 
 > **Status:** the rules in force on the public pilot network (pre-mainnet) as
-> of October 2026. QSDM runs with a single block producer and no independent
+> of 30 November 2026: the block producer runs release rc1120 since 2026-11-30 05:09 UTC.
+> QSDM runs with a single block producer and no independent
 > validators yet. The producer applies these rules when it builds a block, and
 > every follower applies them again when it replays the block.
 
