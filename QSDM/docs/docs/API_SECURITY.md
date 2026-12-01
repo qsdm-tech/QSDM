@@ -180,12 +180,16 @@ Send a transaction.
 ```
 
 #### `GET /api/v1/wallet/address`
-Get wallet address.
+Get the temporary node wallet's address for diagnostics. Its key is
+discarded on restart. Use a wallet created in Hive or with `qsdmcli wallet new`
+to receive CELL.
 
 **Response:**
 ```json
 {
-  "address": "wallet_address"
+  "address": "wallet_address",
+  "persistent": false,
+  "warning": "This node wallet is temporary. Use a persistent Hive or qsdmcli wallet to receive CELL."
 }
 ```
 

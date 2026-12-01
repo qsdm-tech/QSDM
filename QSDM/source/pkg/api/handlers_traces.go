@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"strings"
@@ -11,10 +10,19 @@ import (
 )
 
 var traceUpgrader = websocket.Upgrader{
-	ReadBufferSize:  1024,
-	WriteBufferSize: 4096,
-	CheckOrigin:     func(r *http.Request) bool { return true },
+	HandshakeTimeout: 5 * time.Second,
+	ReadBufferSize:   1024,
+	WriteBufferSize:  4096,
 }
+
+const (
+	traceStreamLimit  = 32
+	traceWriteTimeout = 5 * time.Second
+	tracePingInterval = 25 * time.Second
+	tracePongTimeout  = 45 * time.Second
+)
+
+var traceStreams = make(chan struct{}, traceStreamLimit)
 
 // RecentListMaxLimit caps ?n= on the recent-record lists: contract traces
 // (/api/v1/contracts/traces, /api/v1/contracts/traces/ws, /api/admin/traces)
@@ -97,11 +105,42 @@ func (h *Handlers) StreamContractTracesWS(w http.ResponseWriter, r *http.Request
 		writeErrorResponse(w, http.StatusServiceUnavailable, "contract tracer not available")
 		return
 	}
-	conn, err := traceUpgrader.Upgrade(w, r, nil)
+	select {
+	case traceStreams <- struct{}{}:
+		defer func() { <-traceStreams }()
+	default:
+		writeErrorResponse(w, http.StatusTooManyRequests, "too many contract trace streams")
+		return
+	}
+
+	// Keep Gorilla's same-host origin policy for direct and CLI requests.
+	// Allow a cross-origin browser only if the CORS middleware matched its
+	// exact origin. A wildcard CORS policy never opens the stream.
+	upgrader := traceUpgrader
+	origin := r.Header.Get("Origin")
+	if origin != "" && origin != "*" && origin != "null" && w.Header().Get("Access-Control-Allow-Origin") == origin {
+		upgrader.CheckOrigin = func(req *http.Request) bool { return req.Header.Get("Origin") == origin }
+	}
+	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		return
 	}
 	defer conn.Close()
+
+	// Read control frames so close and pong are handled. The stream is
+	// server-to-client only, so any application message ends the stream.
+	conn.SetReadLimit(4096)
+	if err := conn.SetReadDeadline(time.Now().Add(tracePongTimeout)); err != nil {
+		return
+	}
+	conn.SetPongHandler(func(string) error {
+		return conn.SetReadDeadline(time.Now().Add(tracePongTimeout))
+	})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _, _ = conn.NextReader()
+	}()
 
 	n := 10
 	if s := r.URL.Query().Get("n"); s != "" {
@@ -114,21 +153,36 @@ func (h *Handlers) StreamContractTracesWS(w http.ResponseWriter, r *http.Request
 	}
 	ticker := time.NewTicker(2 * time.Second)
 	defer ticker.Stop()
+	pings := time.NewTicker(tracePingInterval)
+	defer pings.Stop()
 
-	for {
-		payload := map[string]interface{}{
+	writeTrace := func() error {
+		if err := conn.SetWriteDeadline(time.Now().Add(traceWriteTimeout)); err != nil {
+			return err
+		}
+		return conn.WriteJSON(map[string]interface{}{
 			"type":      "contract_traces",
 			"timestamp": time.Now().UTC(),
 			"traces":    h.contractEngine.Tracer().Recent(n),
-		}
-		b, _ := json.Marshal(payload)
-		if err := conn.WriteMessage(websocket.TextMessage, b); err != nil {
+		})
+	}
+	if err := writeTrace(); err != nil {
+		return
+	}
+	for {
+		select {
+		case <-r.Context().Done():
 			return
+		case <-done:
+			return
+		case <-pings.C:
+			if err := conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(traceWriteTimeout)); err != nil {
+				return
+			}
+		case <-ticker.C:
+			if err := writeTrace(); err != nil {
+				return
+			}
 		}
-		if err := conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err == nil {
-			_, _, _ = conn.ReadMessage()
-		}
-		<-ticker.C
 	}
 }
-

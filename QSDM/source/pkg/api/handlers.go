@@ -1742,7 +1742,7 @@ func sha256Sum(b []byte) []byte {
 	return h[:]
 }
 
-// GetAddress returns the wallet address
+// GetAddress returns the temporary node wallet's address for diagnostics.
 func (h *Handlers) GetAddress(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeErrorResponse(w, http.StatusMethodNotAllowed, "method not allowed")
@@ -1756,7 +1756,9 @@ func (h *Handlers) GetAddress(w http.ResponseWriter, r *http.Request) {
 
 	address := h.walletService.GetAddress()
 	writeJSONResponse(w, http.StatusOK, map[string]interface{}{
-		"address": address,
+		"address":    address,
+		"persistent": false,
+		"warning":    "This node wallet is temporary. Use a persistent Hive or qsdmcli wallet to receive CELL.",
 	})
 }
 
