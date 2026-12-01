@@ -22,6 +22,7 @@ import (
 // every upgrade answered 500 "websocket: response does not implement
 // http.Hijacker".
 func TestContractTraceWebSocketUpgradesThroughServerMiddleware(t *testing.T) {
+	t.Setenv("QSDM_CORS_ALLOWED_ORIGINS", "https://trace.example,*")
 	srv, err := NewServer(&config.Config{JWTHMACSecret: strings.Repeat("s", 32)}, logging.NewSilentLogger(), nil, nil, nil, nil)
 	if err != nil {
 		t.Fatalf("NewServer: %v", err)
@@ -46,7 +47,34 @@ func TestContractTraceWebSocketUpgradesThroughServerMiddleware(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateToken: %v", err)
 	}
-	conn, resp, err := websocket.DefaultDialer.Dial(url, http.Header{"Authorization": {"Bearer " + token}})
+	headers := http.Header{"Authorization": {"Bearer " + token}}
+	headers.Set("Origin", "https://unlisted.example")
+	if conn, resp, err := websocket.DefaultDialer.Dial(url, headers); err == nil {
+		conn.Close()
+		t.Fatal("a wildcard CORS policy allowed an unlisted origin to upgrade")
+	} else if resp == nil || resp.StatusCode != http.StatusForbidden {
+		t.Fatalf("unlisted origin: %v (response %+v), want 403", err, resp)
+	}
+
+	headers.Set("Origin", "https://trace.example")
+	func() {
+		for range traceStreamLimit {
+			traceStreams <- struct{}{}
+		}
+		defer func() {
+			for range traceStreamLimit {
+				<-traceStreams
+			}
+		}()
+		if conn, resp, err := websocket.DefaultDialer.Dial(url, headers); err == nil {
+			conn.Close()
+			t.Fatal("the upgrade succeeded with all stream slots in use")
+		} else if resp == nil || resp.StatusCode != http.StatusTooManyRequests {
+			t.Fatalf("full stream limit: %v (response %+v), want 429", err, resp)
+		}
+	}()
+
+	conn, resp, err := websocket.DefaultDialer.Dial(url, headers)
 	if err != nil {
 		status, body := 0, ""
 		if resp != nil {

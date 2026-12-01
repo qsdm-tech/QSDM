@@ -1514,7 +1514,7 @@ func main() {
 		healthChecker.UpdateComponentHealth("wallet", monitoring.HealthStatusDegraded,
 			"Wallet service unavailable: "+err.Error()+". Node operating in receive-only mode. This is expected if liboqs/quantum-safe crypto is not available.")
 	} else {
-		logger.Info("Wallet service initialized", "address", walletService.GetAddress(), "balance", walletService.GetBalance())
+		logger.Info("Temporary node wallet initialized. Use a persistent Hive or qsdmcli wallet to receive CELL.")
 		healthChecker.UpdateComponentHealth("wallet", monitoring.HealthStatusHealthy, "Wallet service initialized")
 	}
 

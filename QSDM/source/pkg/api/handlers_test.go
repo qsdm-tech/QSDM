@@ -538,6 +538,32 @@ func setupTestHandlersWithSubmesh(dm *submesh.DynamicSubmeshManager, ws *wallet.
 // TestSubmeshSendTransaction_422NoMatchingRoute and the broader
 // pkg/submesh test suite.
 
+func TestTemporaryNodeWalletAddress(t *testing.T) {
+	ws, err := wallet.NewWalletService()
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Handlers{walletService: ws}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/wallet/address", nil)
+	resp := httptest.NewRecorder()
+	h.GetAddress(resp, req)
+	if resp.Code != http.StatusOK {
+		t.Fatalf("status %d, want 200", resp.Code)
+	}
+
+	var body struct {
+		Address    string `json:"address"`
+		Persistent *bool  `json:"persistent"`
+		Warning    string `json:"warning"`
+	}
+	if err := json.Unmarshal(resp.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if body.Address != ws.GetAddress() || body.Persistent == nil || *body.Persistent || body.Warning == "" {
+		t.Errorf("wallet address response does not identify the temporary address: %+v", body)
+	}
+}
+
 func TestSubmeshSendTransaction_422NoMatchingRoute(t *testing.T) {
 	ws, err := wallet.NewWalletService()
 	if err != nil {
