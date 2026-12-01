@@ -1,14 +1,16 @@
 # QSDM-20 tokens (version 1)
 
-Status: specification. The code ships switched off; tokens can be created only after a producer
-release sets an activation height. Until then nothing on the chain changes.
+Status: scheduled. Node release `hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20` turns QSDM-20 on from block
+**1,400,000** (about 18 December 2026 at 10-second blocks). Below that block nothing on the chain
+changes; from it, anyone can create and send tokens. See [Activation](#activation).
 
 QSDM-20 lets anyone create a token on QSDM and send it to any QSDM address. Tokens live in the
 chain's state next to CELL balances. Every token action is an ordinary QSDM transaction:
 
 - signed with ML-DSA-87 by the sender's wallet key (the same key that holds the sender's CELL);
 - ordered by the sender's account nonce, so it cannot be replayed;
-- paying its fee in CELL, which is burned like every other fee.
+- paying a fee in CELL of at least 100 dust (0.000001 CELL), which is burned: charged to the
+  sender and credited to nobody ([Fee](#fee)).
 
 There is no smart contract to audit for each token: the rules below are part of the protocol and
 apply to every token the same way.
@@ -18,7 +20,7 @@ apply to every token the same way.
 A QSDM-20 transaction has `contract_id` `qsdm/token/v1`. Its CELL `amount` is 0, its `recipient`
 is empty and its gas limit is 0. The `payload` is a JSON object with an `action` field. The sender
 must already have a CELL account: the transaction carries that account's current nonce, and the fee
-(which may be 0) is paid from it. Anyone can receive tokens, with or without a CELL account.
+(at least 100 dust, see [Fee](#fee)) is paid from it. Anyone can receive tokens, with or without a CELL account.
 
 | Action | Fields | Who may send it | Effect |
 | --- | --- | --- | --- |
@@ -54,6 +56,17 @@ allowed only while minted + amount <= `max_supply`, so burning never makes room 
   `mint_limit` is present only in `open` mode). `initial_supply` is at most `max_supply`.
 - `token`: a token id (below). `to`: a QSDM address (64 lowercase hex characters).
 - Each action carries exactly the fields of its row in the table above; any other field is refused.
+
+### Fee
+
+From the activation height every token transaction pays a fee of at least **100 dust**
+(0.000001 CELL), the same floor a relayed CELL transfer pays. A `fee_dust` below 100, `0` included,
+is refused by the submit API and by mempool admission, and a block that carries such a transaction is
+invalid. The fee is burned: it is taken from the sender's CELL account and credited to nobody. It is
+charged only when the transaction applies; a refused transaction costs nothing.
+
+The fee is part of the signed digest (below), so it cannot be raised after signing: wallets, SDK
+callers and `qsdmcli` must sign with `fee_dust` set to 100 or more.
 
 ### Payload encoding
 
@@ -134,12 +147,13 @@ Example: sender `abab...ab`, nonce 7, a fee of 1500 dust, and a `transfer` of 10
 and the transaction id `qsdm20-a38b5c1cba8af0190de2c87489608e2a2977d227626ef91117a1a1797db5b648`.
 The `create` of `GROOT`, name `Groot Coin`, 8 decimals, `max_supply` 1000000, `initial_supply`
 250, mint `issuer`, by the same sender at nonce 0 with no fee, signs the digest
-`d8edcbaca25b19b26a51c2c40fd51c0712d68b5ca5422289476334015870811d`.
+`d8edcbaca25b19b26a51c2c40fd51c0712d68b5ca5422289476334015870811d`. These examples test the
+encoding only: a transaction sent to the network needs a fee of at least 100 dust.
 
 ### When a transaction is refused
 
 A token transaction that breaks any rule (bad field, unknown token, not the issuer, not enough units,
-over `max_supply` or `mint_limit`, below the activation height) is refused before it enters a block:
+over `max_supply` or `mint_limit`, a fee below 100 dust, below the activation height) is refused before it enters a block:
 nothing is charged and the nonce does not move.
 
 The submit API checks every rule against the current state before the mempool takes a transaction.
@@ -178,15 +192,30 @@ first token keep exactly the roots they have today.
 
 ## Activation
 
-The producer and every full node read `qsdm20_activation_height` from their configuration
+QSDM-20 rules apply from block **1,400,000**. That height is compiled into release
+`hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20`, so every node on that release agrees on it with no settings
+change. A node reads `qsdm20_activation_height` from its configuration
 (`[consensus] qsdm20_activation_height`, or the environment variable
-`QSDM_QSDM20_ACTIVATION_HEIGHT`). 0 (the default) means switched off. Below the activation height,
-and always while it is 0, nodes refuse token transactions at admission, so none enters a block, and
-blocks are judged exactly as by a node without QSDM-20: a `qsdm/token/v1` transaction that reaches a
-block anyway (for example from a producer release older than QSDM-20) is a plain CELL transfer of its
-`amount` to its `recipient`, paying its fee and using its nonce, and never touches token state. That
-way adding the code makes no block invalid that is valid today. Every node must use the same value. `GET /api/v1/status` reports it as `consensus_auth.qsdm20_activation_height`, and
-`consensus_auth.qsdm20_active` says whether the next block accepts token transactions.
+`QSDM_QSDM20_ACTIVATION_HEIGHT`):
+
+- unset or `0`: the release default, 1,400,000. `0` does not switch QSDM-20 off.
+- any other number: that height. Every node must use the same value, so leave it unset or set it to
+  `1400000`.
+- an environment value that is not a decimal block height (for example `1,400,000` with commas): the
+  node refuses to start.
+
+Below the activation height nodes refuse token transactions at admission, so none enters a block; no
+token rule runs, the token state stays empty and no state root changes. A `qsdm/token/v1` transaction
+that reached a block below block 1,320,000 anyway (from a producer release older than QSDM-20) is a
+plain CELL transfer of its `amount` to its `recipient`, paying its fee and using its nonce, and never
+touches token state; from block 1,320,000 the rc1120 rules refuse a block that carries one below the
+activation height ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)).
+
+A node on an older release has no activation height and refuses the first block that carries a token
+transaction, so it stops following the network there: full-node operators must run the release, or a
+full-node release built from it, before block 1,400,000. `GET /api/v1/status` reports the height as
+`consensus_auth.qsdm20_activation_height`, and `consensus_auth.qsdm20_active` says whether the next
+block accepts token transactions.
 
 ## Public API
 
@@ -197,11 +226,15 @@ Reads (no key, any browser origin):
 - `GET /api/v1/qsdm20/tokens/{id}`: one token, with its supply and its number of holders.
 - `GET /api/v1/qsdm20/tokens/{id}/holders`: its holders, largest balance first (then by address),
   with a cursor.
-- `GET /api/v1/qsdm20/balances/{address}`: every token an address holds.
+- `GET /api/v1/qsdm20/balances/{address}`: every token an address holds, by token id, with a
+  cursor.
 
-The two lists take an optional `limit`; without it they return every remaining item. A page that
-has more after it ends with `next_cursor`; pass it back as `cursor`. A cursor names the last item of
-the page, so the pages that follow do not shift when tokens are created.
+The three lists return 200 items when the request names no `limit`. `?limit=` takes a positive
+integer up to 1000; a larger value is clamped to 1000, and `0` or a value that is not a number is
+refused (400). A page that has more after it ends with `next_cursor` and `has_more: true`; pass
+`next_cursor` back as `?cursor=`. A cursor names the last item of the page (tokens:
+`<created_height>:<token id>`; holders: `<balance>:<address>`; balances: the token id), so the pages
+that follow do not shift when tokens are created.
 
 Submit:
 
@@ -211,13 +244,24 @@ Submit:
   state and puts it in the mempool. The response carries the transaction id (`tx_id`, for
   `GET /api/v1/receipts/{tx_id}`) and the token id (for a create, the id the new token gets). The
   sender's current nonce is the `nonce` of `GET /api/v1/mining/account?address={address}`.
+  `fee_dust` must be at least 100. Until the activation height the node refuses every token
+  transaction (422), with nothing charged.
+
+A web page may submit from a browser only if its origin is listed in the producer's
+`QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS`, a comma-separated list of exact origins (scheme, host and
+port, for example `https://blackbeard.finance`). The match is exact, apart from letter case: no
+wildcard, no subdomains and no `null` origin. The setting opens only `POST /api/v1/qsdm20/submit`
+and its CORS preflight, with the `Content-Type` header and without credentials, so browser callers
+should omit credentials; any other origin gets 403. Servers, `qsdmcli` and the SDKs send no
+`Origin` header and are not affected. The sender's wallet signature authorizes the transaction.
 
 The full request and response shapes are in `openapi.yaml`.
 
 ## Wallets and tools
 
-Three tools build, sign and submit token transactions today. They work against any node, and the
-node refuses the transactions until the activation height:
+Three tools build, sign and submit token transactions. Reads work against any node that serves
+token state; submissions are refused until the activation height. Sign with `fee_dust` of at least
+100 ([Fee](#fee)):
 
 - the Go SDK (`QSDM/source/sdk/go`): `SendQSDM20`, or `PrepareQSDM20`, `SignQSDM20` and
   `SubmitQSDM20` one at a time, with any ML-DSA-87 signer (`TransferSigner`), plus

@@ -27,6 +27,7 @@ they were produced with.
 | Signed consensus | 827,000 | 2026-10-12 18:11 | `consensus_auth.require_signed_votes`, `signed_message_activation_height`, `signed_consensus_active`, `unsigned_consensus_traffic_accepted` | Any BFT vote or consensus message without a valid ML-DSA signature |
 | Relay-only paid edge tasks | 833,800 | 2026-10-13 13:21 | `consensus_auth.edge_relay_only_activation_height`, `edge_relay_only_active` | A paid edge task settlement that does not come through an authorized settlement relay |
 | The rc1120 rules | 1,320,000 | Scheduled, about 2026-12-09 | `consensus_auth.rc1120_rules_activation_height`, `rc1120_rules_active`; until the height, `rc1120_shadow_refusals` counts the blocks the rules would have refused (it should stay `0`) | A transaction of a kind a block may not carry (a plain transfer other than the funder's heartbeat, for one), an unsigned task action, a negative or non-finite amount or fee, mining rewards above the schedule's block reward, a Relay settlement without a version 2 proof or with a payout its Relay did not sign, and a state root that does not commit the task and recovery-capsule replay guards ([details](#the-rc1120-rules-from-block-1320000)) |
+| QSDM-20 tokens | 1,400,000 | Scheduled, about 2026-12-18 | `consensus_auth.qsdm20_activation_height`, `qsdm20_active` | A token transaction (contract `qsdm/token/v1`) that breaks the token rules: a bad field, payload or signature, a wrong nonce, an unknown token, a mint by an address that may not mint, more units than the sender holds, a mint past `max_supply` or `mint_limit`, or a fee below 100 dust ([details](#qsdm-20-tokens-from-block-1400000)) |
 | The PULSE rule | 1,210,000 | Scheduled, about 2026-11-26 | none (the release default `pulse_activation_height`; every node on rc1114 uses 1,210,000) | PULSE pool transactions (join, leave, settle, reclaim) and member rewards to keyless escrow accounts ([details](#the-pulse-rule-from-block-1210000)) |
 | Network-funded rewards | 1,210,000 | Scheduled, about 2026-11-26 | none (`tokenomics.block_reward_cell` shows 4.56 from the height; every node logs the fingerprint of the four values at boot) | A block whose rewards do not follow the 4.56 CELL schedule and the 85 / 8 / 5 / 2 split: a node without the rule computes a different state root ([details](#network-funded-rewards-from-block-1210000)) |
 | The rc1113 rule | 1,230,000 | Scheduled, about 2026-11-29 | none (the release default `rc1113_rules_activation_height`; every node on rc1113 uses 1,230,000) | A `catalog-register` for a task ID that already holds stake or a pool ([details](#the-rc1113-rule-from-block-1230000)) |
@@ -161,6 +162,27 @@ rc1111 (2026-11-13 18:41 UTC): 409, `status` `duplicate`, `mempool_status`
 nodes on older releases keep following until they upgrade. Code:
 `QSDM/source/pkg/chain/txid_unique.go`. Details:
 [Network upgrades](NETWORK_UPGRADES.md).
+
+### QSDM-20 tokens (from block 1,400,000)
+
+Native tokens (contract `qsdm/token/v1`); their rules are in [QSDM-20 tokens](QSDM_20.md). Release
+`hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20` compiles in the height 1,400,000: a node
+uses it when `[consensus] qsdm20_activation_height` (env `QSDM_QSDM20_ACTIVATION_HEIGHT`) is unset
+or `0`, so `0` cannot switch the rules off, and a node whose environment value is not a decimal
+height refuses to start. From the height:
+
+- a block MUST NOT carry a token transaction that the token rules refuse (field rules, the canonical
+  payload, the ML-DSA-87 signature by the key that hashes to the sender, the nonce, the token, who may
+  mint, the sender's units, `max_supply` and `mint_limit`);
+- a token transaction MUST pay a fee of at least 100 dust (0.000001 CELL), the floor of a relayed
+  CELL transfer. The fee is burned: charged to the sender and credited to nobody;
+- the token state joins the state root as a `qsdm-20` segment once the first token exists.
+
+Below the height no token rule runs and no state root changes; from block 1,320,000 the rc1120 rules
+refuse a block that carries a token transaction below the QSDM-20 height. A node on a release without
+the height refuses the first block that carries a token transaction, so full-node operators must
+upgrade before block 1,400,000. `GET /api/v1/status` reports `consensus_auth.qsdm20_activation_height`
+(`1400000`) and `qsdm20_active` (whether the next block accepts token transactions).
 
 ### The rc1120 rules (from block 1,320,000)
 
@@ -367,18 +389,9 @@ See [Signed transfers](V040_WALLET_SEND_DESIGN.md) and
   and `stream_ed25519_session_keys_retired` is `false`. Metrics:
   `qsdm_tx_gossip_ed25519_rejected_total` (Ed25519 transactions refused) and
   `qsdm_stream_ed25519_retirement_height`.
-- **QSDM-20 tokens.** Native tokens (contract `qsdm/token/v1`) are in the code
-  but switched off: their rules are in [QSDM-20 tokens](QSDM_20.md). Below
-  `[consensus] qsdm20_activation_height` (env `QSDM_QSDM20_ACTIVATION_HEIGHT`),
-  and always while it is `0`, nodes refuse token transactions at admission, and
-  a block is judged exactly as before QSDM-20: a `qsdm/token/v1` transaction
-  that reaches a block anyway is a plain CELL transfer, so no block that is
-  valid today becomes invalid. The token state stays empty and no state root
-  changes. A release that reports the field shows
-  `consensus_auth.qsdm20_activation_height` `0` and `qsdm20_active` `false`.
-  From block 1,320,000 the rc1120 rules refuse a block that carries a token
-  transaction while QSDM-20 is switched off
-  ([details](#the-rc1120-rules-from-block-1320000)).
+- **QSDM-20 tokens.** Scheduled, not yet in force: from block 1,400,000
+  ([details](#qsdm-20-tokens-from-block-1400000)). Until then nodes refuse
+  token transactions and the token state stays empty.
 - **Decentralised block production.** There is one block producer at a time,
   run by the project, and no independent validators. Since 19 October 2026 the
   plan is for miners to produce blocks, in stages, instead of a set of

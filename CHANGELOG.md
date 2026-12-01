@@ -315,6 +315,20 @@ from 2026-04-22 on.
 
 ### Changed
 
+- **Release 20261202 (QSDM-20 tokens from block 1,400,000).** Node release
+  `hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20` follows rc1120. QSDM-20 native
+  tokens become valid at block 1,400,000, a height compiled into the release: an unset or `0`
+  `[consensus] qsdm20_activation_height` (env `QSDM_QSDM20_ACTIVATION_HEIGHT`) means 1,400,000,
+  and an environment value that is not a decimal height stops the node at boot. From that block
+  every token transaction pays at least 100 dust (0.000001 CELL), which is burned; a block that
+  carries one with a smaller fee is invalid ([QSDM-20 tokens](QSDM/docs/docs/QSDM_20.md#fee)).
+  The token, holder and balance lists return 200 items by default and at most 1000 (`?limit=`,
+  clamped), and the balances list gains `cursor`, `next_cursor` and `has_more`. Browsers may submit
+  token transactions only from the producer's `QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS` (exact origins,
+  no credentials). The node dials libp2p peers over TCP only, and pion/dtls goes to 3.1.13
+  (GHSA-7c2r-jhm9-43vf). The token state root is cached between changes, with the same value.
+  - Full-node operators: install the full-node release built from it before block 1,400,000.
+  - Wallets and tools: sign token transactions with `fee_dust` of at least 100.
 - **2026-11-30: release rc1120 (the rc1120 rules from block 1,320,000).** The producer has
   run release rc1120 since 2026-11-30 05:09 UTC (mining paused 7 minutes). From block
   1,320,000 a block may carry only the known transaction kinds, every task action must be
