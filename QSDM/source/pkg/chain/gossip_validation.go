@@ -96,13 +96,19 @@ func (gv *GossipValidator) HandleIncoming(pool *mempool.Mempool, stx *SignedTx) 
 	if tx.Fee < gv.cfg.MinFee {
 		return GossipRejected, fmt.Errorf("fee below floor: got %.8f, min %.8f", tx.Fee, gv.cfg.MinFee)
 	}
+	// The fields TxValidator.Validate checks without reading any
+	// state are checked here, before the state checks, so that every refusal
+	// after this point depends only on this node's state.
+	if err := gossipTxShape(tx); err != nil {
+		return GossipRejected, err
+	}
 
 	expected := gv.txv.PendingNonce(tx.Sender)
 	if tx.Nonce < expected {
-		return GossipRejected, fmt.Errorf("nonce too low: expected >= %d, got %d", expected, tx.Nonce)
+		return GossipRejected, localStateRefusal{fmt.Errorf("nonce too low: expected >= %d, got %d", expected, tx.Nonce)}
 	}
 	if tx.Nonce > expected+gv.cfg.MaxFutureNonce {
-		return GossipRejected, fmt.Errorf("nonce too far in future: expected <= %d, got %d", expected+gv.cfg.MaxFutureNonce, tx.Nonce)
+		return GossipRejected, localStateRefusal{fmt.Errorf("nonce too far in future: expected <= %d, got %d", expected+gv.cfg.MaxFutureNonce, tx.Nonce)}
 	}
 
 	// Future nonces are quarantined until missing nonces arrive.
@@ -111,10 +117,57 @@ func (gv *GossipValidator) HandleIncoming(pool *mempool.Mempool, stx *SignedTx) 
 		return GossipQuarantined, nil
 	}
 
+	// Unknown sender, balance, a transaction already held or another one at
+	// this nonce, a full pool, admission rules: all of it is this node's state.
 	if err := gv.txv.ValidateAndAdd(pool, tx); err != nil {
-		return GossipRejected, err
+		return GossipRejected, localStateRefusal{err}
 	}
 	return GossipAccepted, nil
+}
+
+// ErrGossipLocalState marks a gossiped transaction that is well formed and
+// correctly signed, but that this node does not admit because of its own state:
+// it already holds the transaction or another one at that nonce, the nonce is
+// stale or beyond the future window, the sender is unknown here, the balance
+// does not cover it, or the pool or an admission rule refused it.
+//
+// Another honest node can admit the same transaction, and every node
+// re-publishes what it admits (TxGossipRelay), signed as itself, so a refusal
+// like this says nothing about the peer that sent the copy: the ingress charges
+// no penalty for it. It still charges content faults (decoding, family,
+// signature, fee floor, malformed fields), which the author alone controls.
+var ErrGossipLocalState = errors.New("chain: gossiped transaction refused by this node's state")
+
+// localStateRefusal keeps err's message and its error chain and adds
+// ErrGossipLocalState to it.
+type localStateRefusal struct{ err error }
+
+func (e localStateRefusal) Error() string   { return e.err.Error() }
+func (e localStateRefusal) Unwrap() []error { return []error{ErrGossipLocalState, e.err} }
+
+// MarkLocalState returns err, with the same message, marked as a refusal by
+// this node's state (ErrGossipLocalState). nil stays nil.
+func MarkLocalState(err error) error {
+	if err == nil {
+		return nil
+	}
+	return localStateRefusal{err}
+}
+
+// gossipTxShape checks the fields TxValidator.Validate checks without reading
+// any state, with the same messages.
+func gossipTxShape(tx *mempool.Tx) error {
+	switch {
+	case tx.Sender == "":
+		return fmt.Errorf("empty sender")
+	case tx.Recipient == "":
+		return fmt.Errorf("empty recipient")
+	case tx.Amount < 0:
+		return fmt.Errorf("negative amount")
+	case tx.Fee < 0:
+		return fmt.Errorf("negative fee")
+	}
+	return nil
 }
 
 func (gv *GossipValidator) quarantineTx(tx *mempool.Tx, reason string) {

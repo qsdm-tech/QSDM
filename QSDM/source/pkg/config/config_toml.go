@@ -208,6 +208,12 @@ type ConsensusConfigTOML struct {
 	// what blocks are valid, so every node must use the same value; the rc1113 release sets it.
 	RC1113RulesActivationHeight uint64 `toml:"rc1113_rules_activation_height" yaml:"rc1113_rules_activation_height"`
 
+	// RC1120RulesActivationHeight is the first height of the rc1120 consensus rules (chain.SetRC1120RulesHeight;
+	// [consensus] rc1120_rules_activation_height or QSDM_RC1120_RULES_ACTIVATION_HEIGHT). Zero = the release default
+	// (config.RC1120RulesDefaultActivationHeight). It changes what blocks are valid, so every node must use the same
+	// value; the rc1120 release sets it.
+	RC1120RulesActivationHeight uint64 `toml:"rc1120_rules_activation_height" yaml:"rc1120_rules_activation_height"`
+
 	// PULSE (chain.SetPulseParams). Consensus values: every node must use the same ones. pulse_activation_height 0
 	// (the default) means never.
 	PulseActivationHeight   uint64   `toml:"pulse_activation_height" yaml:"pulse_activation_height"`

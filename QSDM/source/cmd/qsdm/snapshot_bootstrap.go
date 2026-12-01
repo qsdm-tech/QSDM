@@ -338,7 +338,9 @@ func snapshotVerifyDir(dir, scratch string, c snapshotConsensus, pinned *config.
 		// from the first hand-over on (version 1: effective_height).
 		res.EnrollmentRootChecked = tip.Height >= c.Transition.FirstHandoverHeight()
 	} else if act := chain.EnrollmentStateRootActivationHeight(); act > 0 && tip.Height >= act {
-		// The boot restore leaves the root height at 0 without a transition;
+		// The boot restore leaves the root height at 0 without a transition
+		// (below the rc1120 rules height; from it, at the tip's height, which
+		// st.restore checked with the replay guards: transitionStateRootHeight);
 		// the next appended block commits the enrollment registry, so check
 		// the loaded registry against the tip now.
 		st.v2.Aware.SetStateRootHeight(tip.Height)

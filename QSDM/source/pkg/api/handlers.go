@@ -192,6 +192,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 			s.config.SignedConsensusActivationHeight,
 			s.config.TaskActionSignatureActivationHeight,
 			s.config.TxContentRootActivationHeight,
+			s.config.RC1120RulesActivationHeight,
 		)
 	}
 	if s.csrfManager != nil {

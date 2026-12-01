@@ -90,10 +90,17 @@ func CanonicalTaskActionSigningBytes(a TaskAction) ([]byte, error) {
 // height selects the policy: below the activation height an absent signature is
 // permitted (historical transactions replay), at or above it an absent
 // signature is refused. A signature that is present is verified at any height.
+//
+// From the rc1120 rules height an absent signature is refused whatever this
+// node's task-action signature height is (R3, tx_rules.go): a node configured
+// without one would otherwise replay unsigned task actions forever.
 func VerifyTaskActionSignature(a TaskAction, sigHex, pubHex string, height uint64) error {
 	if sigHex == "" || pubHex == "" {
 		if h := TaskActionSignatureActivationHeight(); h != 0 && height >= h {
 			return fmt.Errorf("%w: required at or above height %d", ErrTaskActionUnsigned, h)
+		}
+		if RC1120RulesActiveAt(height) {
+			return fmt.Errorf("%w: required from the rc1120 rules height %d", ErrTaskActionUnsigned, RC1120RulesHeight())
 		}
 		return nil
 	}

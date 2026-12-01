@@ -43,4 +43,7 @@ func TestPQOnlyMetricsCollector(t *testing.T) {
 	if _, ok := got["qsdm_tx_gossip_ed25519_rejected_total"]; !ok {
 		t.Fatalf("qsdm_tx_gossip_ed25519_rejected_total missing: metrics %v", got)
 	}
+	if v, ok := got["qsdm_tx_gossip_sig_v1_rejected_total"]; !ok || v != float64(chain.TxSigV1Rejected()) {
+		t.Fatalf("qsdm_tx_gossip_sig_v1_rejected_total missing or wrong: metrics %v", got)
+	}
 }

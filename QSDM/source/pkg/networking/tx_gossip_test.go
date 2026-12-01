@@ -84,10 +84,10 @@ func mldsaTxSigner(t *testing.T) (func(*mempool.Tx) *chain.SignedTx, string) {
 	sum := sha256.Sum256(pub)
 	return func(tx *mempool.Tx) *chain.SignedTx {
 		sig := make([]byte, mldsa87.SignatureSize)
-		if err := mldsa87.SignTo(sk, chain.TxSigningHash(tx), nil, true, sig); err != nil {
+		if err := mldsa87.SignTo(sk, chain.TxSigningHashV2(tx), nil, true, sig); err != nil {
 			t.Fatal(err)
 		}
-		return &chain.SignedTx{Tx: tx, Signature: sig, PublicKey: pub, Algorithm: chain.SigMLDSA}
+		return &chain.SignedTx{Tx: tx, Signature: sig, PublicKey: pub, Algorithm: chain.SigMLDSA, SigVersion: chain.TxSigVersionV2}
 	}, hex.EncodeToString(sum[:])
 }
 
@@ -106,7 +106,8 @@ func TestTxGossipIngress_RejectsEd25519SignedTx(t *testing.T) {
 	ing := NewTxGossipIngress(gv, pool, rep)
 
 	tx := &mempool.Tx{ID: "ed-gossip-1", Sender: sender, Recipient: "bob", Amount: 1, Fee: 1, Nonce: 0}
-	stx := &chain.SignedTx{Tx: tx, Signature: ed25519.Sign(priv, chain.TxSigningHash(tx)), PublicKey: pub, Algorithm: chain.SigEd25519}
+	stx := &chain.SignedTx{Tx: tx, Signature: ed25519.Sign(priv, chain.TxSigningHashV2(tx)), PublicKey: pub, Algorithm: chain.SigEd25519,
+		SigVersion: chain.TxSigVersionV2}
 	raw, _ := json.Marshal(stx)
 	before := rep.GetScore("peer-ed")
 	verdict, err := ing.HandlePeerMessage("peer-ed", raw)
