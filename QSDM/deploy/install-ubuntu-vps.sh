@@ -68,6 +68,19 @@ if [[ "$QSDM_STRICT_SECRETS_VALUE" == "true" && "$AUTHORIZED_BLOCK_PRODUCER_COUN
   exit 1
 fi
 
+# A node that appends blocks made by other nodes must know whose blocks it may append: with neither a
+# block-maker schedule nor a pinned producer it refuses to start (exit code 78, which config/qsdm.service
+# does not restart). This installer writes no schedule, so it needs the producer pinned, or the opt-in for
+# an isolated test network, which reaches the service through a systemd drop-in (below).
+QSDM_ALLOW_ANY_BLOCK_PRODUCER_VALUE="$(qsdm_normalize_bool "QSDM_ALLOW_ANY_BLOCK_PRODUCER" "${QSDM_ALLOW_ANY_BLOCK_PRODUCER:-false}")"
+if [[ "$AUTHORIZED_BLOCK_PRODUCER_COUNT" == "0" && "$QSDM_ALLOW_ANY_BLOCK_PRODUCER_VALUE" != "true" ]]; then
+  echo "QSDM_AUTHORIZED_BLOCK_PRODUCERS is empty: this node appends blocks made by other nodes and refuses to" >&2
+  echo "start without a pinned producer (exit code 78). Set QSDM_AUTHORIZED_BLOCK_PRODUCERS to the consensus" >&2
+  echo "address (producer_id) of the producer it follows, or QSDM_ALLOW_ANY_BLOCK_PRODUCER=true on an isolated" >&2
+  echo "test network only. To follow the public QSDM network, run a full node: QSDM/docs/docs/RUN_A_FULL_NODE.md" >&2
+  exit 1
+fi
+
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -y
 apt-get upgrade -y
@@ -179,6 +192,15 @@ if [[ -f config/qsdm.service ]]; then
 else
   echo "Missing config/qsdm.service in repo" >&2
   exit 1
+fi
+# The test-network opt-in reaches the service through a drop-in; without it, an old drop-in is removed.
+if [[ "$QSDM_ALLOW_ANY_BLOCK_PRODUCER_VALUE" == "true" ]]; then
+  install -d -m 0755 /etc/systemd/system/qsdm.service.d
+  printf '[Service]\nEnvironment="QSDM_ALLOW_ANY_BLOCK_PRODUCER=true"\n' \
+    > /etc/systemd/system/qsdm.service.d/allow-any-block-producer.conf
+  echo "QSDM_ALLOW_ANY_BLOCK_PRODUCER=true: this node appends blocks from any producer (isolated test network only)" >&2
+else
+  rm -f /etc/systemd/system/qsdm.service.d/allow-any-block-producer.conf
 fi
 systemctl daemon-reload
 systemctl enable qsdm

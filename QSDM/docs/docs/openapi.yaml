@@ -6854,11 +6854,19 @@ components:
         - tx_content_root_active
         - poe_activation_height
         - poe_active
+        - edge_relay_only_activation_height
+        - edge_relay_only_active
+        - pulse_activation_height
+        - pulse_active
         - ed25519_tx_accepted
         - stream_ed25519_retirement_height
         - stream_ed25519_session_keys_retired
         - qsdm20_activation_height
         - qsdm20_active
+        - rc1120_rules_activation_height
+        - rc1120_rules_active
+        - rc1120_shadow_refusals
+        - rc1120_shadow_checked
       properties:
         signed_consensus_supported:
           type: boolean
@@ -6905,6 +6913,28 @@ components:
         poe_active:
           type: boolean
           description: Whether the PoE parent rules govern the next block (chain tip + 1).
+        edge_relay_only_activation_height:
+          type: integer
+          format: int64
+          description: |
+            First height at which the built-in resource tasks (qsdm-edge-worker
+            and its GPU and RAM variants) settle only through an authorized
+            settlement relay ([consensus] edge_relay_only_activation_height or
+            QSDM_EDGE_RELAY_ONLY_ACTIVATION_HEIGHT); 0 means not scheduled.
+        edge_relay_only_active:
+          type: boolean
+          description: Whether the relay-only rule governs the next block (chain tip + 1).
+        pulse_activation_height:
+          type: integer
+          format: int64
+          description: |
+            First height of the PULSE pool rule (contract qsdm/pulse/v1, see
+            PULSE.md); 0 means not scheduled.
+        pulse_active:
+          type: boolean
+          description: |
+            Whether the PULSE rule governs the next block (chain tip + 1); the
+            PULSE pool server waits for it before it settles.
         ed25519_tx_accepted:
           type: boolean
           description: |
@@ -6933,6 +6963,32 @@ components:
         qsdm20_active:
           type: boolean
           description: Whether the next block (chain tip + 1) accepts QSDM-20 token transactions.
+        rc1120_rules_activation_height:
+          type: integer
+          format: int64
+          description: |
+            First height of the rc1120 consensus rules (transaction kinds,
+            signed task actions, amounts, issuance, the replay guards in the
+            state root and Relay settlement v2; see CONSENSUS_RULES.md); 0
+            means not scheduled. Release rc1120 sets 1320000 ([consensus]
+            rc1120_rules_activation_height or QSDM_RC1120_RULES_ACTIVATION_HEIGHT
+            override it).
+        rc1120_rules_active:
+          type: boolean
+          description: Whether the rc1120 rules govern the next block (chain tip + 1).
+        rc1120_shadow_refusals:
+          type: integer
+          format: int64
+          description: |
+            Blocks this node committed below the rc1120 rules height that
+            those rules would refuse, counted since the process started
+            (shadow mode). It must stay 0 until the height.
+        rc1120_shadow_checked:
+          type: integer
+          format: int64
+          description: |
+            Blocks shadow mode checked since the process started; 0 while
+            shadow mode is not running.
 
     # ------------------------------------------------------------------
     # Versions

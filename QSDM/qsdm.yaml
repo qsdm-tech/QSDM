@@ -45,16 +45,19 @@ consensus:
   # 0 = never (default); every validator must use the same height.
   poe_activation_height: 0
 
-  # Producers whose blocks this node will append from the `qsdm-blocks` gossip
-  # topic. Leaving this empty accepts a block from ANY peer that reaches the
-  # topic: TryAppendExternalBlock authenticates the block but not the right to
-  # produce one, and live blocks are unsigned, so an arbitrary peer could build
-  # a block on the current tip and have this node replay its transactions.
+  # Whose blocks this node may append from other nodes. A node that does not
+  # produce blocks itself needs the block-maker schedule (producer_transition)
+  # or a pinned producer here; with neither it refuses to start (exit code 78)
+  # unless QSDM_ALLOW_ANY_BLOCK_PRODUCER=true (an isolated test network only).
   #
-  # The value below is the reference network's current signed block producer.
-  # This is NOT the libp2p bootstrap peer ID; signed blocks derive ProducerID
-  # from the validator signing key. Verify against:
-  #   GET /api/v1/chain/blocks?from=<recent-height>&limit=1
+  # A pin is the consensus address (producer_id) of a producer's signed blocks,
+  # not the libp2p bootstrap peer ID, and a pinned producer's blocks must be
+  # signed. The value below is the public network's producer of blocks 482,566
+  # to 659,976, not its current one: one pin cannot follow the public network
+  # across a change of block maker. The public network's full nodes use its
+  # block-maker schedule (https://qsdm.tech/fullnode.html,
+  # QSDM/docs/docs/RUN_A_FULL_NODE.md). Check a block's producer with:
+  #   GET /api/v1/chain/blocks?from=<height>&limit=1
   #
   # If you run your own producer, replace this with the producer_id shown in
   # its signed blocks. An entry that does not match the producer stops this node
