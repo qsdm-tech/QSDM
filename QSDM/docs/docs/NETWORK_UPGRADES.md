@@ -18,6 +18,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2026-12-01 | Hive release | QSDM Hive 1.4.28 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-23 | Hive release | QSDM Hive 1.4.27 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-22 | Hive release | QSDM Hive 1.4.26 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-19 | Hive release | QSDM Hive 1.4.25 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
@@ -63,6 +64,23 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2026-12-01: QSDM Hive 1.4.28
+
+- **What changed:** Hive 1.4.28 for Windows x64 and Linux x86-64 is the current
+  release. Hive signs a message that names its website on an `Origin:` line, as
+  the QSDM Account sign-in and wallet-link messages do, only when that website
+  asks, and shows a plain QSDM Account approval that says it cannot send CELL.
+  The browser wallet extension 0.6.1 offers Sign in to QSDM Account on its
+  welcome page and makes the same website check. The signed update feed can carry
+  `min_supported_version` (older Hives keep mining until they restart) and
+  `rollout_percent` (an update reaches installs in stages). `qsdmcli` and the
+  miner are rebuilt; the wallet host and Edge Control 1.3.7 are the same files as
+  in Hive 1.4.27.
+- **What you must do:** nothing on Hive 1.4.21 or 1.4.27: the update arrives in
+  Hive; restart Hive when it asks. Hive 1.4.20 (Windows) and 1.4.17 (Linux)
+  cannot update themselves: install 1.4.28 by hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
 ## 2026-11-30: release rc1120, and the rc1120 rules from block 1,320,000
 
 - **When:** node release `hardened-legacy-20261123-d7ffcd4-hl2-edge-go12611-ids-pqe-rc1120`,
@@ -92,7 +110,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 ## 2026-11-23: QSDM Hive 1.4.27
 
-- **What changed:** Hive 1.4.27 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.27 for Windows x64 and Linux x86-64 became the current
   release. Hive starts a task only when the QSDM task catalog lists it and never
   downloads task code; every task file path stays inside its folder. Task
   thumbnails come over HTTPS only, with certificate checks, a 5 MiB cap and a
