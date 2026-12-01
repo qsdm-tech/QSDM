@@ -1,7 +1,7 @@
 {
   "schema": "qsdm.hive.feed-approved.v1",
-  "version": "1.4.27",
-  "source_commit": "710c926203ef72af82b233e87a105f683e8ccb79",
-  "recorded": "2026-11-23",
+  "version": "1.4.28",
+  "source_commit": "84eb5694480f74e38e4969a6efa7b66e13705d7b",
+  "recorded": "2026-12-01",
   "note": "The version and commit in the live hive-v2 feed's signed Windows and Linux manifests (release key v2). This release was built and signed outside the GitHub release-request flow, whose last request is 1.4.17. Update this record with every release published that way; the feed monitor expects the newer of this record and the request."
 }
