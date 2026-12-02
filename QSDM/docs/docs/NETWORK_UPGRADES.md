@@ -32,7 +32,7 @@ upgrades harden that pilot network; they do not change its stage. See
 | About 2026-11-24 (scheduled) | 1,190,000 | The rc1112 rules: Relay settlements only on the built-in resource tasks and with one spelling of their IDs, no case look-alikes of reserved task IDs or of enrolled GPUs, no reward for an unverified custom-task submit, and a free enrollment that earned nothing in 7 days is removed ([Consensus rules](CONSENSUS_RULES.md#the-rc1112-rules-from-block-1190000)) | **Yes**, full-node operators: run fullnode-rc1112 or newer before this height; an older node stops there |
 | About 2026-11-21 (scheduled) | 1,160,000 | A transaction ID names one transaction, whatever its contract: a block that repeats a committed ID is invalid ([Consensus rules](CONSENSUS_RULES.md#transaction-id-uniqueness-from-block-1160000)) | **Yes**, full-node operators: run fullnode-rc1111 or newer before this height |
 | About 2026-11-19 (scheduled) | 1,150,000 | Only a task's catalog manager may migrate it: a block with any other `migrate` is invalid ([Consensus rules](CONSENSUS_RULES.md#task-migrate-authorization-from-block-1150000)) | **Yes**, full-node operators: run fullnode-rc1110 or newer before this height |
-| December 2026 | node release | Release 20261202 (QSDM-20): QSDM-20 tokens from block 1,400,000, the compiled default; every token transaction pays at least 100 dust; the token lists page at 200 items (at most 1000); browser submission only from the producer's allowed origins; the node dials peers over TCP only; pion/dtls 3.1.13 ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,400,000 |
+| 2026-12-01 22:07 | node release | Release 20261202 (QSDM-20): QSDM-20 tokens from block 1,400,000, the compiled default; every token transaction pays at least 100 dust; the token lists page at 200 items (at most 1000); browser submission only from the producer's allowed origins; the node dials peers over TCP only; pion/dtls 3.1.13 ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: install `fullnode-qsdm20` before block 1,400,000 |
 | 2026-11-30 05:09 | node release | Release rc1120: blocks follow the rc1120 rules from 1,320,000, and until then every node on rc1120 counts what they would refuse; a node that appends other nodes' blocks needs the block-maker schedule or a pinned producer (exit code 78); signed transaction gossip uses a version 2 digest; gossip penalties only for transactions invalid in themselves. Mining paused 7 minutes. Full nodes: fullnode-rc1120 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,320,000 |
 | 2026-11-16 10:13 | node release | Release rc1114: the PULSE pool rule from block 1,210,000 (only the pool at qsdm.tech/pool is authorized; fee capped at 3 %); the mempool refuses an over-cap settlement and an early reclaim. Mining paused 6 minutes. Full nodes: fullnode-rc1114 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,210,000 |
 | 2026-11-16 04:29 | node release | Release rc1113: block propagation keeps a block that arrives before its parent and applies it when the gap fills; gossip penalties go to the peer that wrote a message, and a peer ban ends after 24 hours; gossip carries only the transaction types peers relay; a task-action entry is at most 4 KB; blocks enforce the rc1113 rule from 1,230,000. Mining paused 6 minutes. Full nodes: fullnode-rc1113 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,230,000 |
@@ -86,7 +86,7 @@ upgrades harden that pilot network; they do not change its stage. See
 ## Release 20261202, and QSDM-20 tokens from block 1,400,000
 
 - **When:** node release `hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20`,
-  which follows rc1120. QSDM-20 becomes a consensus rule at block **1,400,000** (about 18 December
+  switched in 2026-12-01 22:07 UTC; mining paused 6 minutes. It follows rc1120. QSDM-20 becomes a consensus rule at block **1,400,000** (about 18 December
   2026 at 10-second blocks). The rc1120 rules from block 1,320,000 are unchanged.
 - **What changed** ([QSDM-20 tokens](QSDM_20.md),
   [Consensus rules](CONSENSUS_RULES.md#qsdm-20-tokens-from-block-1400000)):
@@ -109,7 +109,7 @@ upgrades harden that pilot network; they do not change its stage. See
   - The token state root is cached until the token state changes; the root of a given state is the
     same as before.
 - **What you have to do:** wallet and tool builders: sign token transactions with `fee_dust` of at
-  least 100. Full-node operators: install the full-node release built from this release before
+  least 100. Full-node operators: install the full-node release [`fullnode-qsdm20`](https://github.com/qsdm-tech/QSDM/releases/tag/fullnode-qsdm20) before
   block 1,400,000; a node on an older release stops following the network at the first token
   transaction. Leave `qsdm20_activation_height` unset or set it to `1400000`. Nothing for CELL
   holders, miners or task publishers.
