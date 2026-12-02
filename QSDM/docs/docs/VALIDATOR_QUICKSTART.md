@@ -212,11 +212,23 @@ sqlite_path = "/app/data/qsdm.db"
 require_signed_votes = true
 signed_message_activation_height = 1
 signer_key_path = "qsdm_consensus_signer.json"
+# Whose blocks this node may append: your network's block-maker schedule
+# ([consensus.producer_transition], see PRODUCER_TRANSITION.md) or its
+# producer's consensus address below. Since release rc1120 a node with
+# neither refuses to start (exit code 78).
+# authorized_block_producers = ["<producer consensus address>"]
 
 [logging]
 log_file  = "/app/logs/qsdm.log"
 log_level = "info"
 ```
+
+When joining an existing network, use its published Proof-of-Entanglement
+activation height for `poe_activation_height`. A value of `0` leaves transfer
+parent checks disabled. For a new private network that uses PoE, have every
+validator agree on the same nonzero height before accepting transfers under
+that rule. [QSDM consensus rules](CONSENSUS_RULES.md) lists the public CELL
+network's settings.
 
 Run a config check:
 
@@ -245,6 +257,14 @@ configure the same authorized relay keys and
 [relay-only activation height](./CONSENSUS_RULES.md#relay-only-paid-edge-tasks-from-block-833800)
 on the participating nodes.
 
+The node refuses to start, with exit code 78, until `[consensus]` says
+whose blocks it may append: the block-maker schedule or a pinned producer
+(see the comment in the sample above and
+[Producer transition](PRODUCER_TRANSITION.md)).
+`QSDM_ALLOW_ANY_BLOCK_PRODUCER=true` lifts that on an isolated test network
+only. A node that follows the public chain is a full node
+([Run a full node](RUN_A_FULL_NODE.md)).
+
 ---
 
 ## 5. Run the validator under systemd
@@ -260,6 +280,9 @@ After=docker.service network-online.target
 [Service]
 Restart=always
 RestartSec=5
+# A refused start (exit code 78) is a configuration the node will not run
+# with: do not restart it, fix the configuration.
+RestartPreventExitStatus=78
 ExecStartPre=-/usr/bin/docker rm -f qsdm-validator
 ExecStart=/usr/bin/docker run --rm --name qsdm-validator \
   -p 4001:4001 \

@@ -73,7 +73,7 @@ The import and every start load the whole chain into memory, and the node keeps 
 memory a node needs grows with the chain. Go's garbage collector lets the heap grow to about twice what is in use
 before it collects, so the peak is about twice the heap, and a running node can use about as much as a start.
 
-fullnode-rc1114, the release qsdm.tech/fullnode.html names and the installer installs, is fullnode-rc1113 with the PULSE pool rule ([Consensus rules](CONSENSUS_RULES.md#the-pulse-rule-from-block-1210000)): it binds from block 1,210,000 (about 26-27 November 2026), so install it before then. fullnode-rc1113 (16 November 2026) is fullnode-rc1112 with the rc1113 changes ([Consensus rules](CONSENSUS_RULES.md#the-rc1113-rule-from-block-1230000)): its rule binds from block 1,230,000 (about 29 November 2026), so install it before then. fullnode-rc1112 (15 November 2026) is fullnode-rc1111 with the rc1112 rules ([Consensus rules](CONSENSUS_RULES.md#the-rc1112-rules-from-block-1190000)), which bind from block 1,190,000 (about 24 November 2026): an older node stops at that block, so install it before then. fullnode-rc1111 (14 November 2026) is fullnode-rc1110 with one
+fullnode-rc1120, the release qsdm.tech/fullnode.html names and the installer installs, is fullnode-rc1119 with the rc1120 changes ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)): its rules bind from block 1,320,000 (about 9 December 2026), and a node on an older release stops following the network at that block, so install it before then. fullnode-rc1119 (20 November 2026) added the network-funded rewards from block 1,210,000 ([Consensus rules](CONSENSUS_RULES.md#network-funded-rewards-from-block-1210000)) and the producer's fixes of releases rc1115 to rc1118. fullnode-rc1114 (16 November 2026) is fullnode-rc1113 with the PULSE pool rule ([Consensus rules](CONSENSUS_RULES.md#the-pulse-rule-from-block-1210000)): it binds from block 1,210,000 (about 26-27 November 2026), so install it before then. fullnode-rc1113 (16 November 2026) is fullnode-rc1112 with the rc1113 changes ([Consensus rules](CONSENSUS_RULES.md#the-rc1113-rule-from-block-1230000)): its rule binds from block 1,230,000 (about 29 November 2026), so install it before then. fullnode-rc1112 (15 November 2026) is fullnode-rc1111 with the rc1112 rules ([Consensus rules](CONSENSUS_RULES.md#the-rc1112-rules-from-block-1190000)), which bind from block 1,190,000 (about 24 November 2026): an older node stops at that block, so install it before then. fullnode-rc1111 (14 November 2026) is fullnode-rc1110 with one
 more rule: a transaction ID names one transaction, whatever its contract, and from block 1,160,000 (about
 21 November 2026) a block that repeats a committed ID is invalid ([Consensus rules](CONSENSUS_RULES.md#transaction-id-uniqueness-from-block-1160000)), so install it
 before that height. fullnode-rc1110 (13 November 2026) is
@@ -283,6 +283,12 @@ The node restores the snapshot state, then catches up over HTTPS. These warnings
 HTTP mode (it listens on 127.0.0.1 only), the pure-Go WebAssembly runtime is used, the node creates its own consensus
 key on first start (a local identity that holds no funds; keep it private), and it runs without P2P peers by design.
 
+fullnode-rc1120 and later refuse to start, with exit code 78, when `core.toml` has neither the block-maker
+schedule (`[consensus.producer_transition]`) nor a pinned producer (`[consensus] authorized_block_producers`):
+the node would not know whose blocks to accept. `fullnode-core.toml` carries the schedule of its release; when
+the block maker changes, the new schedule is on qsdm.tech/fullnode.html (see "When the block maker changes").
+The unit above does not restart a start that exits 78.
+
 ## 7. Check it against the network
 
 ```bash
@@ -404,9 +410,10 @@ in the table only up to the block maker whose hand-over block the node has, and 
 ## When a release schedules QSDM-20
 
 Verify the release signature as in step 2. Check `consensus.qsdm20_activation_height` in the
-verified `follower-manifest.json`. A value of `0` keeps QSDM-20 disabled. For a new install, the
-installer checks that the downloaded `fullnode-core.toml` uses the manifest's height before it
-imports a snapshot.
+verified `follower-manifest.json`. Release `fullnode-qsdm20` (node release 20261202) sets it to
+`1400000`: QSDM-20 turns on at block 1,400,000 ([QSDM-20](QSDM_20.md#activation)). For a new install,
+the installer checks that the downloaded `fullnode-core.toml` uses the manifest's height before it
+imports a snapshot, and stops if the two differ.
 
 For an existing node, stop `qsdm-follower` and back up its binary and `/etc/qsdm-follower/core.toml`.
 Install the verified binary as described below. Add or update only `qsdm20_activation_height` in
@@ -431,6 +438,15 @@ sudo systemctl stop qsdm-follower
 sudo install -m 0755 ~/qsdm-release/qsdm-follower-<release>/qsdm /opt/qsdm-follower/qsdm
 sudo systemctl start qsdm-follower
 ```
+
+Upgrade to fullnode-rc1120 this way before block 1,320,000 (about 9 December 2026): from that block a node on an
+older release stops following the network, because its state root differs from the network's. The node keeps its
+configuration and state directory and needs no settings change: the height is built in, and at start it logs
+`rc1120 rules: activation height set` with `from_height` 1320000. Until that block, `GET /api/v1/status` reports
+in `consensus_auth.rc1120_shadow_refusals` how many blocks the new rules would have refused: it should stay `0`
+(if it does not, see "If something does not match"). If the node then exits with code 78 and its log says
+`external block producer gate`, its `core.toml` has neither the block-maker schedule nor a pinned producer: put
+in the schedule from qsdm.tech/fullnode.html as "When the block maker changes" describes.
 
 A node installed from fullnode-rc1019, fullnode-rc1107 or fullnode-rc1108 upgrades to fullnode-rc1109 this way: its
 configuration and state directory stay as they are. From fullnode-rc1019, its next start loads the chain in about a

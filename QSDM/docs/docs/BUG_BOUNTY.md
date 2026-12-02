@@ -120,7 +120,13 @@ path with a greater impact than described here.
    no multi-validator BFT.
 2. Rewards are paid from a synthetic issuance account whose bookkeeping balance
    is far larger than the cap. Issuance is bounded by the emission schedule and
-   the payout-ledger checks, not by that balance. Replacing it is a mainnet gate.
+   the payout-ledger checks, not by that balance. The block producer enforces
+   both; from block 1,320,000 every node also enforces the schedule as a
+   consensus rule: the issuance account may send only mining rewards (and its
+   zero-amount heartbeat), and a block may pay out at most the block reward the
+   schedule sets for its height
+   ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)).
+   Replacing the account is a mainnet gate.
 3. The code ceiling for supply is larger than the published 90,000,000 CELL cap
    ([Genesis Policy v1.0](GENESIS_POLICY_v1.0.md)); aligning the code is
    planned.
@@ -198,6 +204,16 @@ are credited in the review log but carry no reward.
   program wallet holds a working balance that the owner refills from mined CELL
   within that total. If the pool runs out, the program pauses with notice on
   this page; reports already accepted keep their award.
+- **Monthly prizes.** On top of the rewards above, the three hunters who
+  received the most bounty CELL in a calendar month (UTC) get **1,000**,
+  **500** and **250 CELL**. The prizes are paid on days 1 to 10 of the next
+  month from the program wallet, out of the same 50,000 CELL pool. Ties share
+  places: hunters with equal bounty CELL in the month share the places they
+  span. Prizes do not count toward the next month's ranking. The public
+  [bounty board](https://qsdm.tech/bounty.html) shows every payout and prize,
+  and each one is posted to the QSDM Discord. A hunter is named on the board
+  and in the post only with their consent; otherwise the wallet address is
+  shown. The first prizes, for November 2026, were paid on 1 December 2026.
 - **Value.** CELL on the pilot network has no promised value, and the project
   does not sell or buy it. A reward is not an investment.
 - **Eligibility.** You must follow §2, be the first reporter (below), and not be

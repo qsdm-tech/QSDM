@@ -23,7 +23,8 @@ import (
 // otherwise, so the fuzzer reaches admission; otherwise the signature is
 // checked as sent. Ed25519 is retired (ErrEd25519Retired): a SignedTx that
 // names it is refused however well it is signed, and only ML-DSA-87 is ever
-// admitted.
+// admitted. The harness signs the v2 digest (TxSigningHashV2, sig_version
+// 2); a SignedTx with any other version never verifies.
 
 // Key-pinning options of the pin input: optional ML-DSA-87 pins (the Ed25519
 // keyring went with the Ed25519 verifier).
@@ -68,12 +69,12 @@ func (k fuzzGossipKeys) verifier(pin uint8) *SigVerifier {
 
 func (k fuzzGossipKeys) sign(stx *SignedTx) {
 	if stx.Algorithm == SigMLDSA {
-		stx.Tx.Sender, stx.PublicKey = k.ml.address, bytes.Clone(k.ml.pub)
-		stx.Signature, _ = k.ml.Sign(TxSigningHash(stx.Tx))
+		stx.Tx.Sender, stx.PublicKey, stx.SigVersion = k.ml.address, bytes.Clone(k.ml.pub), TxSigVersionV2
+		stx.Signature, _ = k.ml.Sign(TxSigningHashV2(stx.Tx))
 		return
 	}
-	stx.Tx.Sender, stx.PublicKey = k.edAddr, bytes.Clone(k.edPub)
-	stx.Signature = ed25519.Sign(k.edPriv, TxSigningHash(stx.Tx))
+	stx.Tx.Sender, stx.PublicKey, stx.SigVersion = k.edAddr, bytes.Clone(k.edPub), TxSigVersionV2
+	stx.Signature = ed25519.Sign(k.edPriv, TxSigningHashV2(stx.Tx))
 }
 
 func cloneSignedTx(stx *SignedTx) *SignedTx {
@@ -89,9 +90,12 @@ func cloneSignedTx(stx *SignedTx) *SignedTx {
 func checkVerifiedSignedTx(t *testing.T, sv *SigVerifier, stx *SignedTx) {
 	t.Helper()
 	tx := stx.Tx
-	digest := TxSigningHash(tx)
+	digest := TxSigningHashV2(tx)
 	derived := sha256.Sum256(stx.PublicKey)
 	senderIsKey := strings.EqualFold(hex.EncodeToString(derived[:]), tx.Sender)
+	if stx.SigVersion != TxSigVersionV2 {
+		t.Fatalf("verified a SignedTx with sig_version %d", stx.SigVersion)
+	}
 	switch stx.Algorithm {
 	case SigMLDSA:
 		if !fuzzVerifyMLDSA(stx.PublicKey, digest, stx.Signature) {
@@ -197,6 +201,9 @@ func FuzzHandleGossipSignedTx(f *testing.F) {
 		// is refused as retired or counted.
 		if stx.Algorithm == SigEd25519 && sigErr == nil {
 			t.Fatal("verified an Ed25519 SignedTx")
+		}
+		if stx.SigVersion != TxSigVersionV2 && sigErr == nil {
+			t.Fatalf("verified a SignedTx with sig_version %d", stx.SigVersion)
 		}
 		retired := stx.Algorithm == SigEd25519 && len(stx.Signature) > 0 && len(stx.PublicKey) > 0
 		counted := TxSigEd25519Rejected() - refusedBefore

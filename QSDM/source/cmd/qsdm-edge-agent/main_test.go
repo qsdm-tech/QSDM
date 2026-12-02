@@ -27,12 +27,18 @@ func TestResolveRelayTokenPathsSeparatesMotherHive(t *testing.T) {
 		t.Fatalf("unexpected token paths agent=%q mother=%q", agent, mother)
 	}
 
-	agent, mother, err = resolveRelayTokenPaths("legacy.token", "", "")
-	if err != nil {
-		t.Fatal(err)
+	if _, _, err := resolveRelayTokenPaths("legacy.token", "", ""); err == nil {
+		t.Fatal("a single legacy token file was accepted as the Mother Hive credential")
 	}
-	if agent != "legacy.token" || mother != "legacy.token" {
-		t.Fatalf("legacy token path was not applied to both roles")
+	agent, mother, err = resolveRelayTokenPaths("legacy.token", "", "mother.token")
+	if err != nil || agent != "legacy.token" || mother != "mother.token" {
+		t.Fatalf("legacy agent path with a Mother Hive file = %q %q %v", agent, mother, err)
+	}
+	if _, _, err := resolveRelayTokenPaths("", "same.token", "./same.token"); err == nil {
+		t.Fatal("the same file was accepted for both credentials")
+	}
+	if err := requireDistinctRelayTokens([]byte("0123456789abcdef0123456789abcdef"), []byte("0123456789abcdef0123456789abcdef")); err == nil {
+		t.Fatal("equal agent and Mother Hive tokens were accepted")
 	}
 }
 

@@ -41,6 +41,26 @@ for installer in "${SCRIPT_DIR}/../install-ubuntu-vps.sh" "${SCRIPT_DIR}/../brin
   grep -Fq 'QSDM_AUTHORIZED_BLOCK_PRODUCERS' "$installer" || fail "$(basename "$installer") does not accept the allowlist setting"
   grep -Fq 'strict_secrets =' "$installer" || fail "$(basename "$installer") does not persist strict mode"
   grep -Fq 'authorized_block_producers' "$installer" || fail "$(basename "$installer") does not render the allowlist"
+  grep -Fq 'QSDM_ALLOW_ANY_BLOCK_PRODUCER' "$installer" || fail "$(basename "$installer") does not handle the test-network opt-in"
 done
+
+# A refused start (exit 78: for example a follower with no pinned producer) must not restart in a loop.
+grep -Fq 'RestartPreventExitStatus=78' "${SCRIPT_DIR}/../../config/qsdm.service" || fail 'config/qsdm.service restarts a refused start'
+grep -Fq 'RestartPreventExitStatus=78' "${SCRIPT_DIR}/../bring-up-validator.sh" || fail 'bring-up-validator.sh restarts a refused start'
+
+# bring-up-validator.sh refuses an empty producer pin before it changes anything (a dry run with no source tree
+# stops before any build step), unless the test-network opt-in is given.
+tmp="$(mktemp -d)"
+bring_up() { TMPDIR="$tmp" bash "${SCRIPT_DIR}/../bring-up-validator.sh" --dry-run --skip-firewall --qsdm-home "$tmp/none" \
+  --bootstrap /ip4/203.0.113.10/tcp/4001/p2p/test "$@" >"$tmp/out" 2>&1; }
+if QSDM_AUTHORIZED_BLOCK_PRODUCERS='' QSDM_ALLOW_ANY_BLOCK_PRODUCER='' bring_up; then
+  fail 'bring-up-validator.sh accepted a validator with no pinned producer'
+fi
+grep -Fq 'refuses to start without a pinned producer' "$tmp/out" || fail 'bring-up-validator.sh did not say why it refused'
+QSDM_AUTHORIZED_BLOCK_PRODUCERS='' QSDM_ALLOW_ANY_BLOCK_PRODUCER='' bring_up --authorized-block-producer producer-one \
+  || fail 'bring-up-validator.sh refused a pinned producer'
+QSDM_AUTHORIZED_BLOCK_PRODUCERS='' QSDM_ALLOW_ANY_BLOCK_PRODUCER='' bring_up --allow-any-block-producer \
+  || fail 'bring-up-validator.sh refused the test-network opt-in'
+rm -rf "$tmp"
 
 printf 'authorized block producer installer tests passed\n'

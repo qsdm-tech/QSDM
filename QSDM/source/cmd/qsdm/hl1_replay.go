@@ -128,6 +128,7 @@ func hl1ReplayConsensusSettings(cfg *config.Config) {
 	chain.SetTxContentRootActivationHeight(cfg.TxContentRootActivationHeight)
 	chain.SetEnrollmentStateRootActivationHeight(cfg.EnrollmentStateRootActivationHeight)
 	chain.SetRC1113RulesHeight(cfg.RC1113RulesActivationHeight)
+	chain.SetRC1120RulesHeight(cfg.RC1120RulesActivationHeight)
 	if err := applyPulseParams(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "hl1 replay: invalid [consensus] pulse_* settings:", err)
 		os.Exit(78)
@@ -488,9 +489,9 @@ func (s *hl1ReplayStack) restore(blocks []*chain.Block, verified *chain.Verified
 	if err := s.v2.PulseState.RestoreFromChainReplay(restored.pulseState); err != nil {
 		return fmt.Errorf("install replayed PULSE state: %w", err)
 	}
-	if s.transition != nil {
-		s.v2.Aware.SetStateRootHeight(transitionStateRootHeight(s.transition, tip))
-	}
+	// Without a transition this is 0 below the rc1120 rules height, as
+	// before (transitionStateRootHeight).
+	s.v2.Aware.SetStateRootHeight(transitionStateRootHeight(s.transition, tip))
 	if root := s.v2.StateApplier.StateRoot(); root != tip.StateRoot {
 		return fmt.Errorf("reconciled state does not match block %d (snapshot_root=%s tip_root=%s)", tip.Height, root, tip.StateRoot)
 	}

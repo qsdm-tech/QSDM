@@ -189,6 +189,17 @@ end-to-end. The critical bits:
 4. Watch `/api/v1/status`. `connected_peers > 0` appears once your node
    connects to another node: the producer, or one you run.
 
+A validator appends blocks that other nodes make, so it must know whose
+blocks it may append: the block-maker schedule
+(`[consensus.producer_transition]`, see
+[`PRODUCER_TRANSITION.md`](./PRODUCER_TRANSITION.md)) or, on a network of
+your own, its producer's consensus address in
+`[consensus] authorized_block_producers`. With neither, the node refuses to
+start with exit code 78 (since release rc1120);
+`QSDM_ALLOW_ANY_BLOCK_PRODUCER=true` lifts that on an isolated test network
+only. A node that follows the public chain is a full node
+([Run a full node](RUN_A_FULL_NODE.md)).
+
 ### 2.3 Running a second validator yourself
 
 If you already operate one validator and want to add a second one for
@@ -248,9 +259,9 @@ Mining requires an NVIDIA GPU (Turing or newer); see [Mining today](MINING_TODAY
 
 ### 3.4 Install & run
 
-**Recommended:** install QSDM Hive 1.4.27 and run the Miner task; see
+**Recommended:** install QSDM Hive 1.4.28 and run the Miner task; see
 [Mining today](MINING_TODAY.md) and
-[Downloads and verification](DOWNLOADS_AND_VERIFICATION.md). Hive 1.4.27
+[Downloads and verification](DOWNLOADS_AND_VERIFICATION.md). Hive 1.4.28
 signs miner operator actions automatically.
 
 The command-line miners below are operator and conformance tools that

@@ -151,6 +151,16 @@ poe_activation_height = 0
 # every token transaction. Every validator must use the same value.
 # qsdm20_activation_height = 0  # env QSDM_QSDM20_ACTIVATION_HEIGHT
 signer_key_path = "qsdm_consensus_signer.json"
+# Whose blocks this node may append. A node that appends blocks made by other
+# nodes (every node that does not produce blocks itself) refuses to start,
+# with exit code 78, unless it has the block-maker schedule
+# ([consensus.producer_transition] below; the public network's schedule is on
+# https://qsdm.tech/fullnode.html, see QSDM/docs/docs/RUN_A_FULL_NODE.md) or
+# a pinned producer here. A pin is the consensus address (producer_id) of the
+# producer's signed blocks, not a libp2p peer ID, and a pinned producer's
+# blocks must be signed. QSDM_ALLOW_ANY_BLOCK_PRODUCER=true lifts the refusal
+# on an isolated test network only.
+# authorized_block_producers = ["<64 hex consensus address>"]  # env QSDM_AUTHORIZED_BLOCK_PRODUCERS (comma-separated)
 # Producer transition: which consensus key may sign each block height. Off
 # unless configured (then authorized_block_producers decides). Copy the table
 # exactly as the block producer publishes it; every node must use the same one.

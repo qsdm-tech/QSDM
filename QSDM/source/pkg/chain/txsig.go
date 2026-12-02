@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,26 +40,78 @@ func TxSigEd25519Rejected() uint64 { return txSigEd25519Rejected.Load() }
 
 // SignedTx wraps a mempool.Tx with a cryptographic signature.
 type SignedTx struct {
-	Tx        *mempool.Tx `json:"tx"`
-	Signature []byte      `json:"signature"`
-	PublicKey []byte      `json:"public_key"`
+	Tx        *mempool.Tx  `json:"tx"`
+	Signature []byte       `json:"signature"`
+	PublicKey []byte       `json:"public_key"`
 	Algorithm SigAlgorithm `json:"algorithm"`
+	// SigVersion names the digest Signature covers. Verify accepts only
+	// TxSigVersionV2 (TxSigningHashV2); 0 (absent) or 1 is the retired v1
+	// digest (ErrTxSigV1Retired).
+	SigVersion uint8 `json:"sig_version"`
 }
 
-// TxSigningHash produces the canonical hash of a transaction for signing.
-// Fields are concatenated in a deterministic order.
-func TxSigningHash(tx *mempool.Tx) []byte {
+// TxSigDomainV2 is the domain tag that begins every v2 SignedTx digest.
+const TxSigDomainV2 = "qsdm/signed-tx/v2"
+
+// TxSigVersionV2 is SignedTx.SigVersion for a signature over TxSigningHashV2,
+// the only version Verify accepts.
+const TxSigVersionV2 uint8 = 2
+
+// ErrTxSigV1Retired refuses a SignedTx signed over the v1 digest (SigVersion
+// 0 or 1). It is a fault of the transaction's author, never of this node's
+// state, so the tx-gossip ingress still charges the peer that sent it.
+//
+// The v1 digest (fields joined by ':' and printed with %.8f, the contract ID
+// only when non-empty) is retired for TxSigningHashV2, which encodes every
+// field so that no boundary can move and keeps amounts exact. No first-party
+// wallet or SDK signs this digest (they sign family envelopes), and the
+// signature never reaches a block, so v1 is refused at once, with no
+// activation height.
+var ErrTxSigV1Retired = errors.New("chain: v1 SignedTx signatures are retired; sign TxSigningHashV2 and set sig_version 2")
+
+// txSigV1Rejected counts SignedTx refused with ErrTxSigV1Retired.
+var txSigV1Rejected atomic.Uint64
+
+// TxSigV1Rejected reports how many v1 SignedTx Verify refused since the
+// process started.
+func TxSigV1Rejected() uint64 { return txSigV1Rejected.Load() }
+
+// TxSigningHashV2 is the digest a SignedTx signs (SigVersion 2). Every field
+// is encoded so that no boundary can move: the domain tag, each string or byte
+// field as its length (unsigned varint) and its bytes, each number as 8
+// big-endian bytes, the amount and fee as their exact float64 bits (no
+// rounding). The contract ID is always present ("" is a zero-length field),
+// so a plain transfer and a contract call never share a digest.
+// tx.Signature and tx.PublicKey (a family's own signature) are not covered:
+// each family verifies its own.
+func TxSigningHashV2(tx *mempool.Tx) []byte {
 	h := sha256.New()
-	fmt.Fprintf(h, "%s:%s:%s:%.8f:%.8f:%d:%d",
-		tx.ID, tx.Sender, tx.Recipient,
-		tx.Amount, tx.Fee, tx.GasLimit, tx.Nonce)
-	if tx.ContractID != "" {
-		fmt.Fprintf(h, ":cid:%s", tx.ContractID)
-	}
-	if len(tx.Payload) > 0 {
-		h.Write(tx.Payload)
-	}
+	putBytes(h, TxSigDomainV2)
+	putBytes(h, tx.ID)
+	putBytes(h, tx.Sender)
+	putBytes(h, tx.Recipient)
+	putU64(h, math.Float64bits(tx.Amount))
+	putU64(h, math.Float64bits(tx.Fee))
+	putU64(h, uint64(tx.GasLimit))
+	putU64(h, tx.Nonce)
+	putBytes(h, tx.ContractID)
+	putBytes(h, tx.Payload)
 	return h.Sum(nil)
+}
+
+// checkTxSigVersion accepts TxSigVersionV2 only. A v1 signature (version 0 or
+// 1) is refused with ErrTxSigV1Retired and counted; any other version is
+// unknown.
+func checkTxSigVersion(stx *SignedTx) error {
+	switch stx.SigVersion {
+	case TxSigVersionV2:
+		return nil
+	case 0, 1:
+		txSigV1Rejected.Add(1)
+		return fmt.Errorf("%w (tx %s)", ErrTxSigV1Retired, stx.Tx.ID)
+	default:
+		return fmt.Errorf("unsupported SignedTx signature version %d (tx %s)", stx.SigVersion, stx.Tx.ID)
+	}
 }
 
 // SigVerifier validates transaction signatures before mempool admission.
@@ -132,10 +185,11 @@ func (sv *SigVerifier) MLDSAKeyCount() int {
 // It verifies:
 //  1. The signature algorithm is ML-DSA-87 (Ed25519 is retired:
 //     ErrEd25519Retired; anything else is unsupported)
-//  2. The public key length is correct
-//  3. The sender is SHA256(public key)
-//  4. The signature verifies against the tx's canonical hash
-//  5. If the sender has a pinned ML-DSA key, the tx's public key must match
+//  2. The signature version is 2 (v1 is retired: ErrTxSigV1Retired)
+//  3. The public key length is correct
+//  4. The sender is SHA256(public key)
+//  5. The signature verifies against TxSigningHashV2
+//  6. If the sender has a pinned ML-DSA key, the tx's public key must match
 func (sv *SigVerifier) Verify(stx *SignedTx) error {
 	if stx.Tx == nil {
 		return fmt.Errorf("nil transaction")
@@ -152,6 +206,9 @@ func (sv *SigVerifier) Verify(stx *SignedTx) error {
 		txSigEd25519Rejected.Add(1)
 		return fmt.Errorf("%w (tx %s)", ErrEd25519Retired, stx.Tx.ID)
 	case SigMLDSA:
+		if err := checkTxSigVersion(stx); err != nil {
+			return err
+		}
 		return sv.verifyMLDSA(stx)
 	default:
 		return fmt.Errorf("unsupported signature algorithm: %s", stx.Algorithm)
@@ -181,7 +238,7 @@ func (sv *SigVerifier) verifyMLDSA(stx *SignedTx) error {
 		return fmt.Errorf("ml-dsa public key does not match sender address")
 	}
 
-	msg := TxSigningHash(stx.Tx)
+	msg := TxSigningHashV2(stx.Tx)
 	ok, err := d.VerifyWithPublicKey(msg, stx.Signature, stx.PublicKey)
 	if err != nil {
 		return fmt.Errorf("ml-dsa verify: %w", err)

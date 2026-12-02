@@ -19,7 +19,8 @@ type Tx struct {
 	Nonce     uint64
 	Payload   []byte
 	// ContractID is an optional hint for contract-scoped transfers or traces; it does not affect
-	// AccountStore balance logic but is included in TxSigningHash when non-empty and copied to TxReceipt.
+	// AccountStore balance logic but is included in chain.TxSigningHashV2 (always; "" is a
+	// zero-length field) and copied to TxReceipt.
 	ContractID string `json:"contract_id,omitempty"`
 	// Signature and PublicKey authenticate contract-specific envelopes that
 	// opt into signed mempool transactions (currently miner enrollment v2).

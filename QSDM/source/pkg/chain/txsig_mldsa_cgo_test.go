@@ -34,7 +34,7 @@ func TestSigVerifier_MLDSA_RoundTrip(t *testing.T) {
 		Fee:       0.1,
 		Nonce:     0,
 	}
-	msg := TxSigningHash(tx)
+	msg := TxSigningHashV2(tx)
 	sig, err := d.SignOptimized(msg)
 	if err != nil {
 		t.Fatal(err)
@@ -42,10 +42,11 @@ func TestSigVerifier_MLDSA_RoundTrip(t *testing.T) {
 
 	verifier := NewSigVerifier()
 	stx := &SignedTx{
-		Tx:        tx,
-		Signature: sig,
-		PublicKey: pk,
-		Algorithm: SigMLDSA,
+		Tx:         tx,
+		Signature:  sig,
+		PublicKey:  pk,
+		Algorithm:  SigMLDSA,
+		SigVersion: TxSigVersionV2,
 	}
 	if err := verifier.Verify(stx); err != nil {
 		t.Fatalf("valid ML-DSA SignedTx: %v", err)
@@ -78,7 +79,7 @@ func TestSigVerifier_MLDSA_RoundTrip(t *testing.T) {
 	if err := verifier2.RegisterMLDSAKeyHex(sender, hex.EncodeToString(pk)); err != nil {
 		t.Fatal(err)
 	}
-	stx2 := &SignedTx{Tx: tx, Signature: sig, PublicKey: pk, Algorithm: SigMLDSA}
+	stx2 := &SignedTx{Tx: tx, Signature: sig, PublicKey: pk, Algorithm: SigMLDSA, SigVersion: TxSigVersionV2}
 	if err := verifier2.Verify(stx2); err != nil {
 		t.Fatalf("matching hex keyring: %v", err)
 	}

@@ -11,6 +11,11 @@ Without the table, a node accepts blocks from the producers listed in
 instead and does not read that list (see the stale-allowlist warning in
 [Private P2P mode](PRIVATE_P2P.md#4-the-stale-producer-allowlist-warning)).
 
+A node that appends blocks made by other nodes needs one of the two. With
+neither, it refuses to start, with exit code 78, since release rc1120
+(`QSDM_ALLOW_ANY_BLOCK_PRODUCER=true` lifts that on an isolated test network
+only).
+
 There are two versions of the table:
 
 - **Version 1** describes exactly one hand-over: a historical producer, then a

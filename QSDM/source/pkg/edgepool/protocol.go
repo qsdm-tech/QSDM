@@ -19,7 +19,11 @@ const (
 	ProtocolVersion           = "qsdm-edge-pool/v1"
 	ComputeProtocolVersion    = "qsdm-compute-gateway/v1"
 	SettlementProtocolVersion = "qsdm-edge-settlement/v1"
-	SettlementProofSource     = "qsdm-edge-relay-v2"
+	// SettlementProtocolVersionV2 is the settlement whose Relay signature also
+	// binds the task round it pays and the amounts (settlement_v2.go). From the
+	// rc1120 rules height the chain accepts only v2.
+	SettlementProtocolVersionV2 = "qsdm-edge-settlement/v2"
+	SettlementProofSource       = "qsdm-edge-relay-v2"
 	// ProductionEcosystemWallet is the consensus-bound reserve that receives
 	// the ecosystem share of every pooled resource settlement.
 	ProductionEcosystemWallet = "651a79b2b1790820dd73bda81be24057e1bc27377c1f1117c6db2ab79dc038ea"
@@ -228,6 +232,20 @@ type PoolProof struct {
 	EcosystemWallet   string       `json:"ecosystem_wallet,omitempty"`
 	RelayPublicKey    string       `json:"relay_public_key,omitempty"`
 	RelaySignature    string       `json:"relay_signature,omitempty"`
+	// v2 settlement only (SettlementProtocolVersionV2): the task round the
+	// Relay signs it pays, and the amounts, in CELL dust. A v1 proof leaves
+	// them empty, so its JSON is unchanged.
+	TaskID          string `json:"task_id,omitempty"`
+	Round           uint64 `json:"round,omitempty"`
+	Slot            uint64 `json:"slot,omitempty"`
+	RewardDust      uint64 `json:"reward_dust,omitempty"`
+	ContributorDust uint64 `json:"contributor_dust,omitempty"`
+	MotherHiveDust  uint64 `json:"mother_hive_dust,omitempty"`
+	EcosystemDust   uint64 `json:"ecosystem_dust,omitempty"`
+	// Receipts, when present (v2), are the receipts the v2 receipt root
+	// commits. They are not signed (the root is): the verifier recomputes
+	// the root, the count and the totals from them.
+	Receipts []SettlementReceipt `json:"receipts,omitempty"`
 }
 
 // SettlementBinding fixes the three payout roles for a Relay. The binding is

@@ -209,7 +209,7 @@ func TestStatusHandler_ReportsConsensusAuthDefaults(t *testing.T) {
 
 func TestStatusHandler_ReportsConsensusAuthActivationBoundary(t *testing.T) {
 	h := setupTestHandlers()
-	h.SetConsensusAuthPosture(true, 625000, 625000, 625000)
+	h.SetConsensusAuthPosture(true, 625000, 625000, 625000, 0)
 	h.SetChainTipSource(func() uint64 { return 624999 })
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/status", nil)

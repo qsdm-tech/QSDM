@@ -1,11 +1,22 @@
 import {
   formatQsdmBountyCell,
+  formatQsdmBountyMonthlyPrize,
   getQsdmBountyLeaderboard,
   getQsdmBountyMonthlyTop,
   getQsdmBountyTotal,
   parseQsdmBountyLedger,
+  rankQsdmBountyTies,
   shortenQsdmAddress,
 } from './qsdmBountyLedger';
+// The same cases (and expectations) as the qsdm.tech bounty page's test, so
+// both boards rank ties the same way. The first two use the real payouts.json.
+import tieCases from './qsdmBountyLedger.ties.fixture.json';
+
+// A case's payouts, or "live": the real payouts.json of 2026-12-02.
+const tiePayouts = (index: number): unknown[] => {
+  const { payouts } = tieCases.cases[index];
+  return typeof payouts === 'string' ? tieCases.live_payouts : payouts;
+};
 
 const A = 'a'.repeat(60) + '1111';
 const B = 'b'.repeat(60) + '2222';
@@ -197,6 +208,90 @@ describe('bounty sums', () => {
     expect(
       getQsdmBountyMonthlyTop(ledger, [], new Date('2027-02-01T00:00:00Z'))
     ).toEqual([]);
+  });
+});
+
+describe('ties share places', () => {
+  it('gives equal CELL one shared rank, 1, 1, 3 style', () => {
+    expect(rankQsdmBountyTies([400, 400, 300, 300, 300, 100])).toEqual([
+      { rank: 1, places: 2 },
+      { rank: 1, places: 2 },
+      { rank: 3, places: 3 },
+      { rank: 3, places: 3 },
+      { rank: 3, places: 3 },
+      { rank: 6, places: 1 },
+    ]);
+    expect(rankQsdmBountyTies([])).toEqual([]);
+  });
+
+  describe.each(tieCases.cases.map((c, index) => [c.name, c, index] as const))(
+    '%s',
+    (_name, c, index) => {
+      const ledger = parseQsdmBountyLedger(
+        ledgerJson(tiePayouts(index), {
+          monthly_prizes_cell: tieCases.monthly_prizes_cell,
+        })
+      );
+
+      it('this month: shared ranks, every tied hunter in the top 3 shown', () => {
+        const rows = getQsdmBountyMonthlyTop(ledger, [], new Date(c.now));
+        expect(
+          rows.map((row) => ({
+            rank: row.rank,
+            address: row.address,
+            tied: row.tied,
+            places: row.places,
+            prizes: row.placePrizesCell,
+          }))
+        ).toEqual(c.month.filter((row) => row.rank <= 3));
+        rows.forEach((row) =>
+          expect(row.prizeCell).toBe(row.tied ? 0 : row.placePrizesCell[0] ?? 0)
+        );
+      });
+
+      it('all time: shared ranks', () => {
+        expect(
+          getQsdmBountyLeaderboard(ledger, []).map((row) => ({
+            rank: row.rank,
+            address: row.address,
+          }))
+        ).toEqual(c.alltime);
+      });
+    }
+  );
+
+  it('keeps every hunter tied at the last rank shown', () => {
+    const ledger = parseQsdmBountyLedger(ledgerJson(tiePayouts(4)));
+    expect(
+      getQsdmBountyLeaderboard(ledger, [], 2).map((row) => row.rank)
+    ).toEqual([1, 2, 2, 2]);
+    expect(getQsdmBountyLeaderboard(ledger, [], 1)).toHaveLength(1);
+  });
+
+  it('names the shared places in the prize column', () => {
+    const at = (index: number, now: string) =>
+      getQsdmBountyMonthlyTop(
+        parseQsdmBountyLedger(ledgerJson(tiePayouts(index))),
+        [],
+        new Date(now)
+      ).map(formatQsdmBountyMonthlyPrize);
+    expect(at(2, '2026-12-20T00:00:00Z')).toEqual([
+      'Tied 1st–2nd: 1,000 / 500 CELL',
+      'Tied 1st–2nd: 1,000 / 500 CELL',
+      '250 CELL',
+    ]);
+    expect(at(3, '2026-12-20T00:00:00Z')).toEqual([
+      '1,000 CELL',
+      '500 CELL',
+      'Tied 3rd–4th: 250 CELL',
+      'Tied 3rd–4th: 250 CELL',
+    ]);
+    expect(at(4, '2026-12-31T23:59:59Z')).toEqual([
+      '1,000 CELL',
+      'Tied 2nd–4th: 500 / 250 CELL',
+      'Tied 2nd–4th: 500 / 250 CELL',
+      'Tied 2nd–4th: 500 / 250 CELL',
+    ]);
   });
 });
 

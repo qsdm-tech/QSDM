@@ -18,17 +18,22 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2026-12-01 | Hive release | QSDM Hive 1.4.28 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-23 | Hive release | QSDM Hive 1.4.27 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-22 | Hive release | QSDM Hive 1.4.26 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-19 | Hive release | QSDM Hive 1.4.25 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-18 | Hive release | QSDM Hive 1.4.24 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
-| About 2026-11-26 (scheduled) | 1,210,000 | Network-funded rewards: the block reward becomes 4.56 CELL, and each reward is split 85 % miner, 8 % Operations, 5 % Play Rewards, 2 % Security ([Genesis Policy v1.2](GENESIS_POLICY_v1.2.md), [Consensus rules](CONSENSUS_RULES.md#network-funded-rewards-from-block-1210000)) | **Yes**, full-node operators: run the next full-node release before this height |
+| About 2026-12-18 (scheduled) | 1,400,000 | QSDM-20 tokens: anyone can create, send, mint and burn native tokens; every token transaction pays at least 100 dust, which is burned ([QSDM-20 tokens](QSDM_20.md), [Consensus rules](CONSENSUS_RULES.md#qsdm-20-tokens-from-block-1400000)) | **Yes**, full-node operators: run the 20261202 release or newer before this height; an older node stops at the first token transaction |
+| About 2026-12-09 (scheduled) | 1,320,000 | The rc1120 rules: only the known transaction kinds, every task action signed, amounts and fees finite and not negative, at most the schedule's block reward per block, the task and recovery-capsule replay guards in the state root, and Relay settlements with version 2 proofs, which bind the payout to what the Relay signed ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)) | **Yes**, full-node operators: run fullnode-rc1120 or newer before this height; an older node stops following the network there |
+| About 2026-11-26 (scheduled) | 1,210,000 | Network-funded rewards: the block reward becomes 4.56 CELL, and each reward is split 85 % miner, 8 % Operations, 5 % Play Rewards, 2 % Security ([Genesis Policy v1.2](GENESIS_POLICY_v1.2.md), [Consensus rules](CONSENSUS_RULES.md#network-funded-rewards-from-block-1210000)) | **Yes**, full-node operators: run fullnode-rc1119 or newer before this height |
 | About 2026-11-26 (scheduled) | 1,210,000 | The PULSE rule: non-custodial mining pools settle on chain ([Consensus rules](CONSENSUS_RULES.md#the-pulse-rule-from-block-1210000), [PULSE](PULSE.md)) | **Yes**, full-node operators: run fullnode-rc1114 or newer before this height |
 | About 2026-11-29 (scheduled) | 1,230,000 | The rc1113 rule: a task catalog entry can be registered only for a task ID that holds no stake and no pool ([Consensus rules](CONSENSUS_RULES.md#the-rc1113-rule-from-block-1230000)) | **Yes**, full-node operators: run fullnode-rc1113 or newer before this height |
 | 2026-11-15 | Hive release | QSDM Hive 1.4.23 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | About 2026-11-24 (scheduled) | 1,190,000 | The rc1112 rules: Relay settlements only on the built-in resource tasks and with one spelling of their IDs, no case look-alikes of reserved task IDs or of enrolled GPUs, no reward for an unverified custom-task submit, and a free enrollment that earned nothing in 7 days is removed ([Consensus rules](CONSENSUS_RULES.md#the-rc1112-rules-from-block-1190000)) | **Yes**, full-node operators: run fullnode-rc1112 or newer before this height; an older node stops there |
 | About 2026-11-21 (scheduled) | 1,160,000 | A transaction ID names one transaction, whatever its contract: a block that repeats a committed ID is invalid ([Consensus rules](CONSENSUS_RULES.md#transaction-id-uniqueness-from-block-1160000)) | **Yes**, full-node operators: run fullnode-rc1111 or newer before this height |
 | About 2026-11-19 (scheduled) | 1,150,000 | Only a task's catalog manager may migrate it: a block with any other `migrate` is invalid ([Consensus rules](CONSENSUS_RULES.md#task-migrate-authorization-from-block-1150000)) | **Yes**, full-node operators: run fullnode-rc1110 or newer before this height |
+| 2026-12-01 22:07 | node release | Release 20261202 (QSDM-20): QSDM-20 tokens from block 1,400,000, the compiled default; every token transaction pays at least 100 dust; the token lists page at 200 items (at most 1000); browser submission only from the producer's allowed origins; the node dials peers over TCP only; pion/dtls 3.1.13 ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: install `fullnode-qsdm20` before block 1,400,000 |
+| 2026-11-30 05:09 | node release | Release rc1120: blocks follow the rc1120 rules from 1,320,000, and until then every node on rc1120 counts what they would refuse; a node that appends other nodes' blocks needs the block-maker schedule or a pinned producer (exit code 78); signed transaction gossip uses a version 2 digest; gossip penalties only for transactions invalid in themselves. Mining paused 7 minutes. Full nodes: fullnode-rc1120 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,320,000 |
 | 2026-11-16 10:13 | node release | Release rc1114: the PULSE pool rule from block 1,210,000 (only the pool at qsdm.tech/pool is authorized; fee capped at 3 %); the mempool refuses an over-cap settlement and an early reclaim. Mining paused 6 minutes. Full nodes: fullnode-rc1114 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,210,000 |
 | 2026-11-16 04:29 | node release | Release rc1113: block propagation keeps a block that arrives before its parent and applies it when the gap fills; gossip penalties go to the peer that wrote a message, and a peer ban ends after 24 hours; gossip carries only the transaction types peers relay; a task-action entry is at most 4 KB; blocks enforce the rc1113 rule from 1,230,000. Mining paused 6 minutes. Full nodes: fullnode-rc1113 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,230,000 |
 | 2026-11-15 12:23 | node release | Release rc1112: the producer's admission applies the rc1112 rules at once and accepts each proof-of-work solution once, whoever submits it; blocks enforce the rules from 1,190,000. Mining paused 5 minutes. Full nodes: fullnode-rc1112 is the same `qsdm` ([Run a full node](RUN_A_FULL_NODE.md)) | Full-node operators: upgrade before block 1,190,000 |
@@ -61,9 +66,84 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2026-12-01: QSDM Hive 1.4.28
+
+- **What changed:** Hive 1.4.28 for Windows x64 and Linux x86-64 is the current
+  release. Hive signs a message that names its website on an `Origin:` line, as
+  the QSDM Account sign-in and wallet-link messages do, only when that website
+  asks, and shows a plain QSDM Account approval that says it cannot send CELL.
+  The browser wallet extension 0.6.1 offers Sign in to QSDM Account on its
+  welcome page and makes the same website check. The signed update feed can carry
+  `min_supported_version` (older Hives keep mining until they restart) and
+  `rollout_percent` (an update reaches installs in stages). `qsdmcli` and the
+  miner are rebuilt; the wallet host and Edge Control 1.3.7 are the same files as
+  in Hive 1.4.27.
+- **What you must do:** nothing on Hive 1.4.21 or 1.4.27: the update arrives in
+  Hive; restart Hive when it asks. Hive 1.4.20 (Windows) and 1.4.17 (Linux)
+  cannot update themselves: install 1.4.28 by hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
+## Release 20261202, and QSDM-20 tokens from block 1,400,000
+
+- **When:** node release `hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20`,
+  switched in 2026-12-01 22:07 UTC; mining paused 6 minutes. It follows rc1120. QSDM-20 becomes a consensus rule at block **1,400,000** (about 18 December
+  2026 at 10-second blocks). The rc1120 rules from block 1,320,000 are unchanged.
+- **What changed** ([QSDM-20 tokens](QSDM_20.md),
+  [Consensus rules](CONSENSUS_RULES.md#qsdm-20-tokens-from-block-1400000)):
+  - The QSDM-20 height 1,400,000 is compiled in. A node uses it when
+    `[consensus] qsdm20_activation_height` (env `QSDM_QSDM20_ACTIVATION_HEIGHT`) is unset or `0`,
+    so `0` cannot switch QSDM-20 off; a node whose environment value is not a decimal height (for
+    example `1,400,000`) refuses to start.
+  - From the height every token transaction pays a fee of at least 100 dust (0.000001 CELL), the
+    floor of a relayed CELL transfer. The fee is burned: charged to the sender and credited to
+    nobody. A block that carries a token transaction with a smaller fee is invalid.
+  - `GET /api/v1/qsdm20/tokens`, `/tokens/{id}/holders` and `/balances/{address}` return 200
+    items when no `limit` is given; `?limit=` goes up to 1000 and a larger value is clamped. The
+    balances route now pages too: `?cursor=` (the last token id), `next_cursor` and `has_more`.
+  - Browsers may submit token transactions (`POST /api/v1/qsdm20/submit`) only from the exact
+    origins the producer lists in `QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS`, without credentials. Below
+    the activation height the producer refuses every token transaction.
+  - The node dials peers over TCP only, the transport it has always listened on; it no longer dials
+    QUIC, WebSocket, WebTransport or WebRTC addresses. The pion/dtls library goes to 3.1.13
+    (GHSA-7c2r-jhm9-43vf). TCP peers connect exactly as before.
+  - The token state root is cached until the token state changes; the root of a given state is the
+    same as before.
+- **What you have to do:** wallet and tool builders: sign token transactions with `fee_dust` of at
+  least 100. Full-node operators: install the full-node release [`fullnode-qsdm20`](https://github.com/qsdm-tech/QSDM/releases/tag/fullnode-qsdm20) before
+  block 1,400,000; a node on an older release stops following the network at the first token
+  transaction. Leave `qsdm20_activation_height` unset or set it to `1400000`. Nothing for CELL
+  holders, miners or task publishers.
+
+## 2026-11-30: release rc1120, and the rc1120 rules from block 1,320,000
+
+- **When:** node release `hardened-legacy-20261123-d7ffcd4-hl2-edge-go12611-ids-pqe-rc1120`,
+  switched in 2026-11-30 05:09 UTC; mining paused 7 minutes. The rc1120
+  rules become consensus rules at block **1,320,000** (about 9 December 2026
+  at 10-second blocks).
+- **What changed** ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)):
+  from block 1,320,000 a block may carry only the known transaction kinds,
+  every task action must be signed, amounts and fees must be finite and not
+  negative, the mining rewards in a block may add up to at most the
+  schedule's block reward, the task and recovery-capsule replay guards are
+  part of the state root, and a Relay settlement must carry a version 2
+  proof, which binds the payout to the amounts its Relay signed. Until that
+  block every node on rc1120 counts what the rules would refuse
+  (`consensus_auth.rc1120_shadow_refusals`; it should stay `0`). Without a
+  height: a node that appends blocks made by other nodes refuses to start
+  (exit code 78) without the block-maker schedule or a pinned producer;
+  signed transaction gossip uses a version 2 digest, which no wallet signs;
+  and a gossip peer is penalized only for a transaction invalid in itself.
+  rc1120 follows releases rc1115 to rc1119 (17 to 20 November 2026): the
+  producer's fixes and, in rc1119, the network-funded rewards from block
+  1,210,000 (`fullnode-rc1119`). Same Go 1.26.11 and modules as rc1119.
+- **What you have to do:** nothing as a wallet holder, miner or task
+  publisher. Full-node operators: install `fullnode-rc1120` (the same
+  `qsdm`) before block 1,320,000; a node on an older release stops following
+  the network there.
+
 ## 2026-11-23: QSDM Hive 1.4.27
 
-- **What changed:** Hive 1.4.27 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.27 for Windows x64 and Linux x86-64 became the current
   release. Hive starts a task only when the QSDM task catalog lists it and never
   downloads task code; every task file path stays inside its folder. Task
   thumbnails come over HTTPS only, with certificate checks, a 5 MiB cap and a

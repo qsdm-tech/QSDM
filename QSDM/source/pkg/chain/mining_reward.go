@@ -16,8 +16,8 @@ const MiningRewardContractID = "qsdm/mining-reward/v1"
 const MiningRewardFunderAddress = "qsdm-system-funder"
 
 // ApplyMiningRewardTx atomically coordinates the account transfer with the
-// enrollment bond accrual. If account application fails, the enrollment state
-// is restored to its pre-transaction snapshot.
+// enrollment bond accrual. If the reward fails after the accrual, the accrual
+// is undone, so the enrollment state is as it was before the transaction.
 func (a *EnrollmentApplier) ApplyMiningRewardTx(tx *mempool.Tx) error {
 	if a == nil || a.Accounts == nil || a.State == nil {
 		return errors.New("chain: mining reward enrollment state is not wired")
@@ -36,7 +36,6 @@ func (a *EnrollmentApplier) ApplyMiningRewardTx(tx *mempool.Tx) error {
 	if !ok {
 		return errors.New("chain: mining reward requires cloneable enrollment state")
 	}
-	before := cloneable.Clone()
 	rewardDust := balanceToDust(tx.Amount)
 	// A PULSE escrow reward belongs to its member: any deferred bond is the
 	// member's, and a pooled reward must never fill one (the escrow account
@@ -47,13 +46,13 @@ func (a *EnrollmentApplier) ApplyMiningRewardTx(tx *mempool.Tx) error {
 	if escrow {
 		bondOwner = member
 	}
-	lockedDust := a.State.AccrueBondFromReward(bondOwner, rewardDust)
+	lockedDust, undo := accrueBondUndoable(a.State, cloneable, bondOwner, rewardDust)
 	if lockedDust > rewardDust {
-		_ = cloneable.Restore(before)
+		_ = undo()
 		return errors.New("chain: enrollment locked more than the protocol reward")
 	}
 	if escrow && lockedDust > 0 {
-		_ = cloneable.Restore(before)
+		_ = undo()
 		return ErrPulseBondLocked
 	}
 	liquidAmount := tx.Amount - dustToBalance(lockedDust)
@@ -61,10 +60,31 @@ func (a *EnrollmentApplier) ApplyMiningRewardTx(tx *mempool.Tx) error {
 		liquidAmount = 0
 	}
 	if err := a.Accounts.ApplyProtocolReward(tx, liquidAmount); err != nil {
-		if restoreErr := cloneable.Restore(before); restoreErr != nil {
+		if restoreErr := undo(); restoreErr != nil {
 			return fmt.Errorf("chain: apply mining reward: %v (enrollment rollback failed: %w)", err, restoreErr)
 		}
 		return fmt.Errorf("chain: apply mining reward: %w", err)
 	}
 	return nil
+}
+
+// accrueBondUndoable fills bondOwner's deferred bonds from dust
+// (AccrueBondFromReward) and returns the undo of exactly that, for the reward's
+// failure returns. A reward used to copy the whole registry first (a deep copy
+// of every record per reward, and each block's rewards apply twice: the
+// speculative replay and the live apply) only to put it back on a failure.
+// The accrual writes nothing but the StakeDust of the records it fills, and
+// the account step that may fail after it changes no enrollment state, so
+// enrollment.InMemoryState records those values and the undo restores them:
+// the same state, error and root as the copy (mining_reward_undo_test.go runs
+// both). A cloneable state without that is copied as before.
+func accrueBondUndoable(state EnrollmentStateMutator, cloneable enrollment.CloneableState, bondOwner string, dust uint64) (uint64, func() error) {
+	if u, ok := state.(interface {
+		AccrueBondFromRewardUndoable(string, uint64) (uint64, enrollment.BondAccrualUndo)
+	}); ok {
+		locked, undo := u.AccrueBondFromRewardUndoable(bondOwner, dust)
+		return locked, func() error { undo.Undo(); return nil }
+	}
+	before := cloneable.Clone()
+	return state.AccrueBondFromReward(bondOwner, dust), func() error { return cloneable.Restore(before) }
 }

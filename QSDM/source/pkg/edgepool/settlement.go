@@ -242,7 +242,8 @@ func SettlementProofCanonicalBytes(proof PoolProof) ([]byte, error) {
 
 // VerifySettlementPoolProof verifies the Relay's public-key signature and
 // deterministic proof identity. Consensus performs additional task, wallet,
-// time-window, and global replay checks.
+// time-window, and global replay checks. It accepts v1 proofs only; v2 has
+// VerifySettlementPoolProofV2 (settlement_v2.go).
 func VerifySettlementPoolProof(proof PoolProof) error {
 	if proof.Version != ProtocolVersion {
 		return fmt.Errorf("pool proof version must be %q", ProtocolVersion)
@@ -250,6 +251,23 @@ func VerifySettlementPoolProof(proof PoolProof) error {
 	if proof.SettlementVersion != SettlementProtocolVersion {
 		return fmt.Errorf("settlement proof version must be %q", SettlementProtocolVersion)
 	}
+	if err := verifySettlementProofShape(proof); err != nil {
+		return err
+	}
+	expectedID, err := SettlementProofID(proof)
+	if err != nil {
+		return err
+	}
+	if !strings.EqualFold(expectedID, proof.ProofID) {
+		return errors.New("settlement proof id does not match its canonical contents")
+	}
+	return verifyRelaySignature(proof, SettlementProofCanonicalBytes)
+}
+
+// verifySettlementProofShape is what v1 and v2 check alike between the
+// versions and the proof ID: the Relay identity, resource, wallets, job and
+// unit accounting, the root's shape and the sorted, unique receipt IDs.
+func verifySettlementProofShape(proof PoolProof) error {
 	if err := ValidateWorkerID(proof.CoordinatorID); err != nil {
 		return fmt.Errorf("invalid settlement coordinator: %w", err)
 	}
@@ -297,19 +315,18 @@ func VerifySettlementPoolProof(proof PoolProof) error {
 		seen[canonical] = struct{}{}
 		previous = canonical
 	}
-	expectedID, err := SettlementProofID(proof)
-	if err != nil {
-		return err
-	}
-	if !strings.EqualFold(expectedID, proof.ProofID) {
-		return errors.New("settlement proof id does not match its canonical contents")
-	}
+	return nil
+}
+
+// verifyRelaySignature checks the Relay's ML-DSA-87 signature over the bytes
+// canonical returns for proof (v1 or v2).
+func verifyRelaySignature(proof PoolProof, canonical func(PoolProof) ([]byte, error)) error {
 	publicKeyBytes, _ := hex.DecodeString(proof.RelayPublicKey)
 	signatureBytes, err := hex.DecodeString(proof.RelaySignature)
 	if err != nil || len(signatureBytes) != mldsa87.SignatureSize {
 		return fmt.Errorf("Relay signature must be %d-byte ML-DSA-87 hex", mldsa87.SignatureSize)
 	}
-	canonical, err := SettlementProofCanonicalBytes(proof)
+	message, err := canonical(proof)
 	if err != nil {
 		return err
 	}
@@ -317,7 +334,7 @@ func VerifySettlementPoolProof(proof PoolProof) error {
 	if err := publicKey.UnmarshalBinary(publicKeyBytes); err != nil {
 		return fmt.Errorf("decode Relay public key: %w", err)
 	}
-	if !mldsa87.Verify(&publicKey, canonical, nil, signatureBytes) {
+	if !mldsa87.Verify(&publicKey, message, nil, signatureBytes) {
 		return errors.New("Relay ML-DSA-87 settlement signature did not verify")
 	}
 	return nil
@@ -473,8 +490,23 @@ func settlementPendingProofIDs(state tenantSettlementState) map[ResourceKind]str
 	return out
 }
 
-func sortedUnconsumedReceipts(receipts []Receipt, consumed map[string]string, motherID string, resource ResourceKind, cutoff time.Time, limit int) []Receipt {
-	selected := make([]Receipt, 0, limit)
+// SettlementReceiptMaxAge is how old a verified receipt may be and still be
+// settled. The chain refuses a pooled settlement whose window ended more than
+// 24 hours before the signed action; one hour is left for the Mother Hive to
+// submit and for the block to commit.
+const SettlementReceiptMaxAge = 23 * time.Hour
+
+// sortedUnconsumedReceipts picks the receipts of the next settlement proof.
+// It starts from the OLDEST unconsumed receipt that can still settle (accepted
+// at or after cutoff) and takes the receipts accepted within span of it, so a
+// backlog older than span is paid in later proofs instead of being skipped.
+// span keeps one proof inside the chain's two-hour window rule.
+func sortedUnconsumedReceipts(receipts []Receipt, consumed map[string]string, motherID string, resource ResourceKind, cutoff time.Time, span time.Duration, limit int) []Receipt {
+	type candidate struct {
+		receipt  Receipt
+		accepted time.Time
+	}
+	candidates := make([]candidate, 0, limit)
 	for _, receipt := range receipts {
 		if receipt.Resource != resource || normalizeReceiptMotherID(receipt.MotherID) != normalizeReceiptMotherID(motherID) {
 			continue
@@ -486,12 +518,26 @@ func sortedUnconsumedReceipts(receipts []Receipt, consumed map[string]string, mo
 		if err != nil || accepted.Before(cutoff) {
 			continue
 		}
-		selected = append(selected, receipt)
+		candidates = append(candidates, candidate{receipt: receipt, accepted: accepted.UTC()})
+	}
+	if len(candidates) == 0 {
+		return []Receipt{}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if !candidates[i].accepted.Equal(candidates[j].accepted) {
+			return candidates[i].accepted.Before(candidates[j].accepted)
+		}
+		return candidates[i].receipt.ReceiptID < candidates[j].receipt.ReceiptID
+	})
+	end := candidates[0].accepted.Add(span)
+	selected := make([]Receipt, 0, limit)
+	for _, item := range candidates {
+		if len(selected) >= limit || item.accepted.After(end) {
+			break
+		}
+		selected = append(selected, item.receipt)
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].ReceiptID < selected[j].ReceiptID })
-	if len(selected) > limit {
-		selected = selected[:limit]
-	}
 	return selected
 }
 
@@ -578,7 +624,8 @@ func (c *Coordinator) LatestSettlementProofForMother(motherID string, resource R
 		c.settlement.ConsumedReceipts,
 		motherID,
 		resource,
-		now.UTC().Add(-c.config.ProofWindow),
+		now.UTC().Add(-SettlementReceiptMaxAge),
+		c.config.ProofWindow,
 		c.config.MaxProofReceipts,
 	)
 	if len(selected) == 0 {

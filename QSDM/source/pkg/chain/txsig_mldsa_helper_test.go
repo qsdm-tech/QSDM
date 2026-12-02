@@ -39,13 +39,14 @@ func (s *testMLDSASigner) Address() string { return s.address }
 func (s *testMLDSASigner) Sign(t *testing.T, tx *mempool.Tx) *SignedTx {
 	t.Helper()
 	sig := make([]byte, mldsa87.SignatureSize)
-	if err := mldsa87.SignTo(s.sk, TxSigningHash(tx), nil, true, sig); err != nil {
+	if err := mldsa87.SignTo(s.sk, TxSigningHashV2(tx), nil, true, sig); err != nil {
 		t.Fatal(err)
 	}
 	return &SignedTx{
-		Tx:        tx,
-		Signature: sig,
-		PublicKey: append([]byte(nil), s.pub...),
-		Algorithm: SigMLDSA,
+		Tx:         tx,
+		Signature:  sig,
+		PublicKey:  append([]byte(nil), s.pub...),
+		Algorithm:  SigMLDSA,
+		SigVersion: TxSigVersionV2,
 	}
 }

@@ -1,0 +1,672 @@
+{
+  "monthly_prizes_cell": [1000, 500, 250],
+  "live_payouts": [
+    {
+      "tx": "hive_wallet_1794563663796_436abb677e488a14",
+      "block": 1094886,
+      "time": "2026-11-13T09:54:36Z",
+      "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
+      "amount_cell": 1000,
+      "kind": "bounty",
+      "hunter": "tokenist / swaplaner",
+      "advisory": "https://github.com/qsdm-tech/QSDM/security/advisories/GHSA-ppp3-xm6g-w5wc"
+    },
+    {
+      "tx": "tx-e2cd4a631a1dce39833",
+      "block": 1109014,
+      "time": "2026-11-15T01:47:52Z",
+      "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
+      "amount_cell": 1000,
+      "kind": "bounty",
+      "hunter": "tokenist / swaplaner",
+      "advisory": "https://github.com/qsdm-tech/QSDM/security/advisories/GHSA-324j-w3cm-g7h4"
+    },
+    {
+      "tx": "tx-94fd62d71a1e020f0f0",
+      "block": 1114409,
+      "time": "2026-11-15T16:53:45Z",
+      "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
+      "amount_cell": 100,
+      "kind": "bounty",
+      "hunter": "tokenist / swaplaner",
+      "advisory": "https://github.com/qsdm-tech/QSDM/security/advisories/GHSA-4rpw-972x-mmjj"
+    },
+    {
+      "tx": "tx-fd8c06381a1eed2d5b2",
+      "block": 1138997,
+      "time": "2026-11-18T13:22:40Z",
+      "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e",
+      "amount_cell": 800,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "tx-204af5011a1eed3252a",
+      "block": 1138999,
+      "time": "2026-11-18T13:23:00Z",
+      "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e",
+      "amount_cell": 1200,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "tx-0bc950c11a1ef2beb30",
+      "block": 1139560,
+      "time": "2026-11-18T15:00:02Z",
+      "address": "8d44fb69e9cddd8de539becbeadf4a157b03b27accd0d8caba6f16d345832640",
+      "amount_cell": 1000,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "tx-b43c80c11a1f02bb99b",
+      "block": 1141215,
+      "time": "2026-11-18T19:39:29Z",
+      "address": "8d44fb69e9cddd8de539becbeadf4a157b03b27accd0d8caba6f16d345832640",
+      "amount_cell": 700,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "tx-502e4ad81a1f700801d",
+      "block": 1152675,
+      "time": "2026-11-20T03:29:29Z",
+      "address": "3d8677547c80700710341b466a173136b39c589590a019f098e4116c3c9c665e",
+      "amount_cell": 200,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "tx-8fb2cb0a1a1fad9ef57",
+      "block": 1159087,
+      "time": "2026-11-20T21:25:57Z",
+      "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6",
+      "amount_cell": 5000,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "tx-3585fee61a1fb1bf986",
+      "block": 1159520,
+      "time": "2026-11-20T22:38:07Z",
+      "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6",
+      "amount_cell": 10000,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "hive_wallet_1795305287675_b6e65f12fe9b6691",
+      "block": 1168621,
+      "time": "2026-11-21T23:54:57Z",
+      "address": "3d8677547c80700710341b466a173136b39c589590a019f098e4116c3c9c665e",
+      "amount_cell": 200,
+      "kind": "bounty",
+      "hunter": null,
+      "advisory": null
+    },
+    {
+      "tx": "hive_wallet_1795407538726_b983d9bb297156cc",
+      "block": 1178822,
+      "time": "2026-11-23T04:19:00Z",
+      "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
+      "amount_cell": 750,
+      "kind": "bounty",
+      "hunter": "tokenist / swaplaner",
+      "advisory": "https://github.com/qsdm-tech/QSDM/security/advisories/GHSA-r8fq-7w48-2r8q"
+    },
+    {
+      "tx": "hive_wallet_1796112057900_11f26ca65068a2f6",
+      "block": 1249221,
+      "time": "2026-12-01T08:00:59Z",
+      "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6",
+      "amount_cell": 1000,
+      "kind": "prize",
+      "hunter": null,
+      "advisory": null,
+      "note": "November 2026, 1st"
+    },
+    {
+      "tx": "hive_wallet_1796112068563_45627958cbce674f",
+      "block": 1249228,
+      "time": "2026-12-01T08:02:09Z",
+      "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
+      "amount_cell": 500,
+      "kind": "prize",
+      "hunter": "tokenist / swaplaner",
+      "advisory": null,
+      "note": "November 2026, 2nd"
+    },
+    {
+      "tx": "hive_wallet_1796114265485_2d3cba36d64055cc",
+      "block": 1249442,
+      "time": "2026-12-01T08:37:49Z",
+      "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e",
+      "amount_cell": 250,
+      "kind": "prize",
+      "hunter": null,
+      "advisory": null,
+      "note": "November 2026, 3rd"
+    }
+  ],
+  "cases": [
+    {
+      "name": "the real payouts.json in November (no ties)",
+      "now": "2026-11-30T12:00:00Z",
+      "payouts": "live",
+      "month": [
+        {
+          "rank": 1,
+          "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6",
+          "tied": false,
+          "places": [1],
+          "prizes": [1000]
+        },
+        {
+          "rank": 2,
+          "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
+          "tied": false,
+          "places": [2],
+          "prizes": [500]
+        },
+        {
+          "rank": 3,
+          "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e",
+          "tied": false,
+          "places": [3],
+          "prizes": [250]
+        },
+        {
+          "rank": 4,
+          "address": "8d44fb69e9cddd8de539becbeadf4a157b03b27accd0d8caba6f16d345832640",
+          "tied": false,
+          "places": [4],
+          "prizes": []
+        },
+        {
+          "rank": 5,
+          "address": "3d8677547c80700710341b466a173136b39c589590a019f098e4116c3c9c665e",
+          "tied": false,
+          "places": [5],
+          "prizes": []
+        }
+      ],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6"
+        },
+        {
+          "rank": 2,
+          "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7"
+        },
+        {
+          "rank": 3,
+          "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e"
+        },
+        {
+          "rank": 4,
+          "address": "8d44fb69e9cddd8de539becbeadf4a157b03b27accd0d8caba6f16d345832640"
+        },
+        {
+          "rank": 5,
+          "address": "3d8677547c80700710341b466a173136b39c589590a019f098e4116c3c9c665e"
+        }
+      ]
+    },
+    {
+      "name": "the real payouts.json in December: November's prizes do not count",
+      "now": "2026-12-02T12:00:00Z",
+      "payouts": "live",
+      "month": [],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6"
+        },
+        {
+          "rank": 2,
+          "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7"
+        },
+        {
+          "rank": 3,
+          "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e"
+        },
+        {
+          "rank": 4,
+          "address": "8d44fb69e9cddd8de539becbeadf4a157b03b27accd0d8caba6f16d345832640"
+        },
+        {
+          "rank": 5,
+          "address": "3d8677547c80700710341b466a173136b39c589590a019f098e4116c3c9c665e"
+        }
+      ]
+    },
+    {
+      "name": "a tie for 1st shares places 1 and 2; the hunter paid first is listed first",
+      "now": "2026-12-20T00:00:00Z",
+      "payouts": [
+        {
+          "tx": "tx-tie-001",
+          "block": 1260001,
+          "time": "2026-12-14T00:00:01Z",
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "amount_cell": 400,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-002",
+          "block": 1260002,
+          "time": "2026-12-14T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 400,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-003",
+          "block": 1260003,
+          "time": "2026-12-10T00:00:00Z",
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-004",
+          "block": 1260004,
+          "time": "2026-12-01T00:00:00Z",
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "amount_cell": 100,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        }
+      ],
+      "month": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "tied": true,
+          "places": [1, 2],
+          "prizes": [1000, 500]
+        },
+        {
+          "rank": 1,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "tied": true,
+          "places": [1, 2],
+          "prizes": [1000, 500]
+        },
+        {
+          "rank": 3,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "tied": false,
+          "places": [3],
+          "prizes": [250]
+        },
+        {
+          "rank": 4,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "tied": false,
+          "places": [4],
+          "prizes": []
+        }
+      ],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001"
+        },
+        {
+          "rank": 1,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002"
+        },
+        {
+          "rank": 3,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003"
+        },
+        {
+          "rank": 4,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004"
+        }
+      ]
+    },
+    {
+      "name": "a 4th tied with the 3rd is shown and shares the 3rd place",
+      "now": "2026-12-20T00:00:00Z",
+      "payouts": [
+        {
+          "tx": "tx-tie-005",
+          "block": 1260005,
+          "time": "2026-12-02T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 900,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-006",
+          "block": 1260006,
+          "time": "2026-12-02T00:00:00Z",
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "amount_cell": 500,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-007",
+          "block": 1260007,
+          "time": "2026-12-05T00:00:00Z",
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "amount_cell": 200,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-008",
+          "block": 1260008,
+          "time": "2026-12-03T00:00:00Z",
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "amount_cell": 150,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-009",
+          "block": 1260009,
+          "time": "2026-12-09T00:00:00Z",
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "amount_cell": 50,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-010",
+          "block": 1260010,
+          "time": "2026-12-01T00:00:00Z",
+          "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005",
+          "amount_cell": 100,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        }
+      ],
+      "month": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "tied": false,
+          "places": [1],
+          "prizes": [1000]
+        },
+        {
+          "rank": 2,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "tied": false,
+          "places": [2],
+          "prizes": [500]
+        },
+        {
+          "rank": 3,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "tied": true,
+          "places": [3, 4],
+          "prizes": [250]
+        },
+        {
+          "rank": 3,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "tied": true,
+          "places": [3, 4],
+          "prizes": [250]
+        },
+        {
+          "rank": 5,
+          "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005",
+          "tied": false,
+          "places": [5],
+          "prizes": []
+        }
+      ],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001"
+        },
+        {
+          "rank": 2,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002"
+        },
+        {
+          "rank": 3,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004"
+        },
+        {
+          "rank": 3,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003"
+        },
+        {
+          "rank": 5,
+          "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005"
+        }
+      ]
+    },
+    {
+      "name": "a three-way tie for 2nd spans places 2 to 4",
+      "now": "2026-12-31T23:59:59Z",
+      "payouts": [
+        {
+          "tx": "tx-tie-011",
+          "block": 1260011,
+          "time": "2026-12-01T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 900,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-012",
+          "block": 1260012,
+          "time": "2026-12-04T00:00:00Z",
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-013",
+          "block": 1260013,
+          "time": "2026-12-03T00:00:00Z",
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-014",
+          "block": 1260014,
+          "time": "2026-12-03T00:00:00Z",
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-015",
+          "block": 1260015,
+          "time": "2026-12-02T00:00:00Z",
+          "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005",
+          "amount_cell": 100,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        }
+      ],
+      "month": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "tied": false,
+          "places": [1],
+          "prizes": [1000]
+        },
+        {
+          "rank": 2,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "tied": true,
+          "places": [2, 3, 4],
+          "prizes": [500, 250]
+        },
+        {
+          "rank": 2,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "tied": true,
+          "places": [2, 3, 4],
+          "prizes": [500, 250]
+        },
+        {
+          "rank": 2,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "tied": true,
+          "places": [2, 3, 4],
+          "prizes": [500, 250]
+        },
+        {
+          "rank": 5,
+          "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005",
+          "tied": false,
+          "places": [5],
+          "prizes": []
+        }
+      ],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001"
+        },
+        {
+          "rank": 2,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002"
+        },
+        {
+          "rank": 2,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003"
+        },
+        {
+          "rank": 2,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004"
+        },
+        {
+          "rank": 5,
+          "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005"
+        }
+      ]
+    },
+    {
+      "name": "prizes and other months never break a month's tie",
+      "now": "2026-12-15T00:00:00Z",
+      "payouts": [
+        {
+          "tx": "tx-tie-016",
+          "block": 1260016,
+          "time": "2026-12-03T00:00:00Z",
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-017",
+          "block": 1260017,
+          "time": "2026-12-05T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-018",
+          "block": 1260018,
+          "time": "2026-12-02T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 500,
+          "kind": "prize",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-019",
+          "block": 1260019,
+          "time": "2026-11-20T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 700,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-020",
+          "block": 1260020,
+          "time": "2027-01-01T00:00:00Z",
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "amount_cell": 300,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        }
+      ],
+      "month": [
+        {
+          "rank": 1,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "tied": true,
+          "places": [1, 2],
+          "prizes": [1000, 500]
+        },
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "tied": true,
+          "places": [1, 2],
+          "prizes": [1000, 500]
+        }
+      ],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001"
+        },
+        {
+          "rank": 2,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002"
+        },
+        {
+          "rank": 2,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003"
+        }
+      ]
+    }
+  ]
+}

@@ -64,12 +64,20 @@ func TestExternalAuthz_RejectsUnauthorizedProducer(t *testing.T) {
 }
 
 func TestExternalAuthz_AcceptsAuthorizedProducer(t *testing.T) {
-	const producer = "12D3KooWRH4MGiaRYMZEr9LvdxYrpePT5LPbNqLTMGukD32yhkZ8"
+	signer, producer := newBFTKey(t)
 	bp, blk := externalAuthzFixture(t, producer)
 	bp.SetAuthorizedBlockProducers([]string{producer})
 
 	if !bp.ExternalProducerGateEnforced() {
 		t.Fatal("gate should report enforced once a producer is pinned")
+	}
+	// Unsigned, the block only names the pinned producer: anyone can write that
+	// string, so it is refused.
+	if err := bp.TryAppendExternalBlock(blk); !errors.Is(err, ErrBlockUnsigned) {
+		t.Fatalf("an unsigned block naming the pinned producer must be refused, got %v", err)
+	}
+	if err := SignBlock(blk, signer); err != nil {
+		t.Fatal(err)
 	}
 	if err := bp.TryAppendExternalBlock(blk); err != nil {
 		t.Fatalf("authorized producer must be accepted: %v", err)

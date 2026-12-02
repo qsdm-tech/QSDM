@@ -1,6 +1,6 @@
 import fs from 'fs';
 
-import rimraf from 'rimraf';
+import { rimraf } from 'rimraf';
 
 import webpackPaths from '../configs/webpack.paths';
 

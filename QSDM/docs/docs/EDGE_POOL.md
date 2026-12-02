@@ -21,6 +21,8 @@ For each accepted Relay batch, QSDM Core atomically allocates 70% to the contrib
 
 Settlement is fail-closed. A task manager must add the Relay's key-derived 64-character ID to the consensus manifest's `authorized_relay_ids` list. Core verifies the Relay ML-DSA-87 signature, exact payout binding, block round, time window, proof ID, and every globally consumed receipt ID before applying the 70/15/15 split. Relay receipts are retained until Hive observes the committed action and acknowledges that exact proof.
 
+From block 1,320,000 a settlement must carry a version 2 proof (`qsdm-edge-settlement/v2`); version 1 proofs are refused. The Relay's signature then also covers the task, round and slot it settles and the amounts it pays (the reward and its 70/15/15 shares, in dust), and Core pays exactly those amounts. The proof's receipt root commits each receipt's ID, digest, work units and memory; when the proof carries its receipts, Core recomputes the root, the receipt count and the unit and memory totals from them. What stays trusted is the authorized Relay's claim that its receipts are real, verified work: Core checks what the Relay signed, not the work itself. Relay and QSDM Hive releases that build version 2 proofs are needed before pooled work settles from that height ([Consensus rules](CONSENSUS_RULES.md#the-rc1120-rules-from-block-1320000)).
+
 ## Security boundaries
 
 The agent is not a remote administration tool.
@@ -205,4 +207,4 @@ It also reports `settlement_relay_id`. A task manager must publish that ID in ea
 
 ## Compatibility
 
-`coordinator`, `--coordinator`, and the coordinator service commands remain legacy aliases. A single `--token-file` also remains available for migration, but new deployments should use the Relay names and separate credentials.
+`coordinator`, `--coordinator`, and the coordinator service commands remain legacy aliases. A Relay needs two different token files: `--agent-token-file` (every worker holds it) and `--mother-token-file` (only QSDM Hive's Mother role holds it). A Relay given one shared `--token-file`, the same file twice, or two files with the same token refuses to start, because every worker would hold the Mother Hive credential. To migrate a Relay that used one `--token-file`, keep that file as the agent token and create a new Mother Hive token with `qsdm-edge-agent token --out mother-hive.token`.

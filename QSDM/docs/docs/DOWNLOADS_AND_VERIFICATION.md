@@ -9,20 +9,20 @@ All downloads are linked from **[qsdm.tech/download.html](https://qsdm.tech/down
 
 | Product | Version | Platform | File | Size | SHA-256 |
 |---|---|---|---|---|---|
-| QSDM Hive | 1.4.27 | Windows x64 | `qsdm-hive-1.4.27-win-x64.exe` | 133.7 MB | `99b6d29cb3ea3aa3e2b06a2e6299d1c9ec1866f242d54d8cfc79e60db653b387` |
-| QSDM Hive | 1.4.27 | Linux x86-64 | `qsdm-hive-1.4.27-linux-x86_64.AppImage` | 169.2 MB | `b1cbda7ae585b37598c38944c596f83f2a5d8c570b39c21c63e4e1fb6c838c72` |
-| QSDM Hive | 1.4.27 | Linux x86-64 | `qsdm-hive-1.4.27-linux-x64.tar.gz` | 160.1 MB | `5b8173fb81a888a9d69b45edf1b93b576665475acb1ea9dd1097359462062528` |
-| QSDM Hive | 1.4.27 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.27-mac-universal.dmg` | 250.1 MB | `679f0220d65e19089caacbd5a3c222f16b336eb754bdbc3b3b8ec9ec06f802ac` |
-| QSDM Hive | 1.4.27 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.27-mac-universal.zip` | 249.6 MB | `a1dd876013be5bb00a355472d1a926dd4b41f0f7f6b95d0752bec484ee9619c7` |
+| QSDM Hive | 1.4.28 | Windows x64 | `qsdm-hive-1.4.28-win-x64.exe` | 130.1 MB | `6c0347b0e6af2426651df702971e48b2cf9f8f32210a4c8eb4835a3c08e61cf1` |
+| QSDM Hive | 1.4.28 | Linux x86-64 | `qsdm-hive-1.4.28-linux-x86_64.AppImage` | 163.8 MB | `785a8d62c74e496087a8b1b0069153339361d593c02464a58775533423bcadda` |
+| QSDM Hive | 1.4.28 | Linux x86-64 | `qsdm-hive-1.4.28-linux-x64.tar.gz` | 154.9 MB | `bc76a7ae8b01737769f95ebd7017e974d94c16ad1544653a4107c003ff358d87` |
+| QSDM Hive | 1.4.28 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.28-mac-universal.dmg` | 247.8 MB | `8ea6abcbee4c36cea403466247f1969789f42011d3eaeb00f246b4e279a2ef3c` |
+| QSDM Hive | 1.4.28 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.28-mac-universal.zip` | 247.4 MB | `94ff17c054215b30d6d4e80c92c5b7748f0ae04311374fcda0a857b65defdc52` |
 
-Hive 1.4.27 (published 23 November 2026) is served from the release channel
+Hive 1.4.28 (published 1 December 2026) is served from the release channel
 `https://qsdm.tech/downloads/hive-v2/`, together with checksum files
-(`SHA256SUMS-win.txt`, `qsdm-hive-1.4.27-linux-SHA256SUMS.txt`) and the signed
+(`SHA256SUMS-win.txt`, `qsdm-hive-1.4.28-linux-SHA256SUMS.txt`) and the signed
 release manifests (`qsdm-hive-release-windows-v2.json`,
 `qsdm-hive-release-linux-v2.json`).
 
-Hive 1.4.27 for macOS (published 23 November 2026) is the GitHub release
-[`hive-macos-v1.4.27`](https://github.com/qsdm-tech/QSDM/releases/tag/hive-macos-v1.4.27),
+Hive 1.4.28 for macOS (published 1 December 2026) is the GitHub release
+[`hive-macos-v1.4.28`](https://github.com/qsdm-tech/QSDM/releases/tag/hive-macos-v1.4.28),
 with the checksum file `SHA256SUMS-mac.txt`. It is signed with QSDM's Apple
 Developer ID (team `2YUCLJRGYL`) and notarized by Apple. It has no QSDM-native
 release manifest: macOS checks the Apple signature and the notarization when
@@ -38,18 +38,18 @@ validator and home gateway builds) come with their own `SHA256SUMS` files.
 > [!NOTE]
 > The Core validator package on the download page (v0.4.7-rc.9) is an operator
 > build. It is not the release that runs the public pilot network today
-> (`hardened-legacy-20261116-d7ffcd4-hl2-edge-go12611-ids-pqe-rc1114`, see [Network status](NETWORK_STATUS.md)).
+> (`hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20`, see [Network status](NETWORK_STATUS.md)).
 
-**Full node.** The GitHub release `fullnode-rc1114` (November 2026) carries
+**Full node.** The GitHub release [`fullnode-qsdm20`](https://github.com/qsdm-tech/QSDM/releases/tag/fullnode-qsdm20) (December 2026) carries
 the producer's exact `qsdm`. The one-command installer,
 `QSDM/scripts/fullnode/install-full-node.sh`, installs the release that
 [qsdm.tech/fullnode.html](https://qsdm.tech/fullnode.html) names. A full node
 needs 6 GB of RAM. See [Run a full node](RUN_A_FULL_NODE.md).
 
 > [!IMPORTANT]
-> **Upgrading from Hive 1.4.20 (Windows) or 1.4.17 (Linux):** install 1.4.27 by
+> **Upgrading from Hive 1.4.20 (Windows) or 1.4.17 (Linux):** install 1.4.28 by
 > hand once. Those versions trust the previous release key, which was rotated, so
-> they cannot verify 1.4.27 on their own. Your wallet and settings are kept.
+> they cannot verify 1.4.28 on their own. Your wallet and settings are kept.
 > Hive 1.4.17 stopped working after 9 November 2026; 1.4.20 stops after
 > 19 December 2026.
 
@@ -61,20 +61,20 @@ not match, delete the file and download it again from qsdm.tech.
 **Windows (PowerShell):**
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\qsdm-hive-1.4.27-win-x64.exe
+Get-FileHash -Algorithm SHA256 .\qsdm-hive-1.4.28-win-x64.exe
 ```
 
 **Linux:**
 
 ```bash
-curl -fsSLO https://qsdm.tech/downloads/hive-v2/qsdm-hive-1.4.27-linux-SHA256SUMS.txt
-sha256sum -c --ignore-missing qsdm-hive-1.4.27-linux-SHA256SUMS.txt
+curl -fsSLO https://qsdm.tech/downloads/hive-v2/qsdm-hive-1.4.28-linux-SHA256SUMS.txt
+sha256sum -c --ignore-missing qsdm-hive-1.4.28-linux-SHA256SUMS.txt
 ```
 
 **macOS (Terminal):**
 
 ```bash
-shasum -a 256 qsdm-hive-1.4.27-mac-universal.dmg
+shasum -a 256 qsdm-hive-1.4.28-mac-universal.dmg
 ```
 
 ## What Hive checks for you

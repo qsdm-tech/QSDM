@@ -1337,6 +1337,9 @@ func TestHL1ReplayStackMatchesMainWiring(t *testing.T) {
 	}
 	// main()'s producer options: the external-append ones are replayed;
 	// the others only affect local sealing, which replay never does.
+	// SetRC1120ShadowFrom is the exception that stays off in replay on
+	// purpose: rc1120 shadow mode only counts (it never refuses), and a
+	// replay of history must count nothing (pkg/chain/rc1120_shadow.go).
 	mainSet := s.calls(mainFn, regexp.MustCompile(`^adminProducer\.Set`))
 	var names []string
 	for c := range mainSet {
@@ -1344,7 +1347,7 @@ func TestHL1ReplayStackMatchesMainWiring(t *testing.T) {
 	}
 	sort.Strings(names)
 	names = hl1rUniq(names)
-	wantMain := "adminProducer.SetAppendReceiptStore,adminProducer.SetAuthorizedBlockProducers,adminProducer.SetBFTSealGate,adminProducer.SetBlockSigner,adminProducer.SetPolFollower,adminProducer.SetPreSealBFTRound,adminProducer.SetProducerTransition,adminProducer.SetSealGuard"
+	wantMain := "adminProducer.SetAppendReceiptStore,adminProducer.SetAuthorizedBlockProducers,adminProducer.SetBFTSealGate,adminProducer.SetBlockSigner,adminProducer.SetPolFollower,adminProducer.SetPreSealBFTRound,adminProducer.SetProducerTransition,adminProducer.SetRC1120ShadowFrom,adminProducer.SetSealGuard"
 	if got := strings.Join(names, ","); got != wantMain {
 		t.Fatalf("main() producer options changed; review replay (hl1NewReplayStack):\n  %s", got)
 	}

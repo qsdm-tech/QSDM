@@ -9,11 +9,13 @@ import {
 } from 'renderer/services';
 import {
   formatQsdmBountyCell,
+  formatQsdmBountyMonthlyPrize,
   getQsdmBountyLeaderboard,
   getQsdmBountyMonthlyTop,
   getQsdmBountyTotal,
   QSDM_BOUNTY_LINKS,
   QsdmBountyHunterRow,
+  QsdmBountyMonthlyRow,
 } from 'utils/qsdmBountyLedger';
 
 const LEDGER_REFETCH_MS = 10 * 60 * 1000;
@@ -46,7 +48,7 @@ function HunterTable({
   rows,
   prizeColumn,
 }: {
-  rows: (QsdmBountyHunterRow & { prizeCell?: number })[];
+  rows: (QsdmBountyHunterRow | QsdmBountyMonthlyRow)[];
   prizeColumn?: boolean;
 }) {
   return (
@@ -88,7 +90,7 @@ function HunterTable({
             <td className="py-1 pr-2 text-right">{row.reports}</td>
             {prizeColumn && (
               <td className="py-1 text-right">
-                {formatQsdmBountyCell(row.prizeCell ?? 0)}
+                {'places' in row ? formatQsdmBountyMonthlyPrize(row) : '—'}
               </td>
             )}
           </tr>

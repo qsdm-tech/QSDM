@@ -10,6 +10,11 @@ WorkingDirectory=/opt/qsdm
 ExecStart=/opt/qsdm/qsdm
 Restart=always
 RestartSec=10
+# A refused start (exit code 78) is a configuration the node will not run
+# with, for example a node that follows other nodes' blocks with neither a
+# block-maker schedule nor a pinned producer. Do not restart it every 10 s:
+# fix the configuration, then start the service again.
+RestartPreventExitStatus=78
 
 # Environment variables
 Environment="CGO_ENABLED=1"

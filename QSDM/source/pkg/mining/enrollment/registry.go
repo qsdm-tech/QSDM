@@ -453,8 +453,52 @@ func (s *InMemoryState) OwesDeferredBond(owner string) bool {
 }
 
 func (s *InMemoryState) AccrueBondFromReward(owner string, rewardDust uint64) uint64 {
+	locked, _ := s.accrueBondFromReward(owner, rewardDust, false)
+	return locked
+}
+
+// AccrueBondFromRewardUndoable is AccrueBondFromReward that also returns the
+// undo of what it changed: the StakeDust of each record it filled, which is
+// all an accrual writes. A mining reward keeps it to put the registry back if
+// the reward then fails, instead of copying the whole registry before every
+// reward (chain.EnrollmentApplier.ApplyMiningRewardTx).
+func (s *InMemoryState) AccrueBondFromRewardUndoable(owner string, rewardDust uint64) (uint64, BondAccrualUndo) {
+	return s.accrueBondFromReward(owner, rewardDust, true)
+}
+
+// BondAccrualUndo puts back what one AccrueBondFromRewardUndoable call
+// changed. The zero value does nothing.
+type BondAccrualUndo struct {
+	s     *InMemoryState
+	prior []bondStakeBefore
+}
+
+type bondStakeBefore struct {
+	nodeID string
+	stake  uint64
+}
+
+// Undo sets each record the accrual filled back to the StakeDust it had
+// before. It must run before anything else changes those records: the reward
+// path calls it on a failure return, with nothing written in between.
+func (u BondAccrualUndo) Undo() {
+	if u.s == nil || len(u.prior) == 0 {
+		return
+	}
+	u.s.mu.Lock()
+	defer u.s.mu.Unlock()
+	for _, p := range u.prior {
+		if rec := u.s.byNodeID[p.nodeID]; rec != nil {
+			rec.StakeDust = p.stake
+		}
+	}
+}
+
+// accrueBondFromReward is the accrual; with undoable it records, before it
+// changes a record, the record's node ID and StakeDust.
+func (s *InMemoryState) accrueBondFromReward(owner string, rewardDust uint64, undoable bool) (uint64, BondAccrualUndo) {
 	if s == nil || owner == "" || rewardDust == 0 {
-		return 0
+		return 0, BondAccrualUndo{}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -469,6 +513,10 @@ func (s *InMemoryState) AccrueBondFromReward(owner string, rewardDust uint64) ui
 	}
 	sort.Strings(ids)
 
+	var undo BondAccrualUndo
+	if undoable {
+		undo.s = s
+	}
 	remainingReward := rewardDust
 	for _, nodeID := range ids {
 		rec := s.byNodeID[nodeID]
@@ -477,13 +525,16 @@ func (s *InMemoryState) AccrueBondFromReward(owner string, rewardDust uint64) ui
 		if locked > remainingReward {
 			locked = remainingReward
 		}
+		if undoable {
+			undo.prior = append(undo.prior, bondStakeBefore{nodeID: nodeID, stake: rec.StakeDust})
+		}
 		rec.StakeDust += locked
 		remainingReward -= locked
 		if remainingReward == 0 {
 			break
 		}
 	}
-	return rewardDust - remainingReward
+	return rewardDust - remainingReward, undo
 }
 
 // RevokeLegacyOwners retires active pre-wallet enrollment aliases at the fixed

@@ -226,6 +226,10 @@ type BlockProducer struct {
 	// (KeepSignaturesInJournal, block_sig_journal.go): its signature is
 	// dropped once the next block is durable right after it. Guarded by mu.
 	appendTail journaledBlock
+	// rc1120ShadowFrom is the first height whose committed blocks shadow mode
+	// checks against the rc1120 rules before they bind (rc1120_shadow.go);
+	// 0, the default, is off.
+	rc1120ShadowFrom atomic.Uint64
 }
 
 // ProducerConfig configures the block producer.
@@ -328,6 +332,12 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 		rs := sealedReceiptStore
 		bp.mu.Unlock()
 		if runSealedHook {
+			// Shadow mode (rc1120_shadow.go): count what the rc1120
+			// rules would refuse in this block below their height. It
+			// refuses nothing.
+			if block != nil {
+				bp.rc1120ShadowCheck(block)
+			}
 			// Receipts run BEFORE OnSealed/OnSealedBlock so
 			// that hooks which persist the receipt store
 			// (cmd/qsdm/main.go's AppendBlockNDJSON in the
@@ -407,6 +417,18 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 	// never reaches the applier, so account state is untouched. Inert below
 	// the activation height.
 	poeScope := bp.newPoEScopeLocked(height, txs)
+	// The issuance rule (issuance_rule.go): from its height a funder
+	// transaction that is not the heartbeat or a mining reward, or that takes
+	// the block's funder amounts above the scheduled reward, is dropped with
+	// a TxFailed receipt, so this node never seals a block its followers
+	// refuse. Inert below the activation height.
+	issScope := newIssuanceScope(height)
+	// The rc1120 transaction rules (tx_rules.go): from their height a
+	// transaction outside the families a block may carry, an unsigned task
+	// action, or one with a negative or non-finite amount or fee (or a task
+	// fee) is dropped with a TxFailed receipt, so this node never seals a
+	// block its followers refuse. Inert below the activation height.
+	txScope := newTxRuleScope(height)
 
 	setStateRootHeight(bp.applier, height)
 	if bp.preSealBFTRound != nil {
@@ -427,11 +449,20 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
+			if err := issScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
+			if err := txScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
 			if err := spec.ApplyTx(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
 			poeScope.include(tx)
+			issScope.include(tx)
 			outcomes = append(outcomes, localTxOutcome{Tx: tx})
 			included = append(included, tx)
 			totalFees += tx.Fee
@@ -478,11 +509,20 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
+			if err := issScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
+			if err := txScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
 			if err := bp.applier.ApplyTx(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
 			poeScope.include(tx)
+			issScope.include(tx)
 			outcomes = append(outcomes, localTxOutcome{Tx: tx})
 			included = append(included, tx)
 			totalFees += tx.Fee
@@ -715,12 +755,14 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	// accepts an unsigned block below the signed-blocks activation height, and
 	// is self-certifying when signed, so without this an arbitrary peer can
 	// inject a block whose transactions we then replay. Rejecting here also
-	// avoids spending a full clone-and-replay on unauthorized input.
+	// avoids spending a full clone-and-replay on unauthorized input. A pinned
+	// allowlist accepts only signed blocks (checkBlock), as the transition
+	// does at every scheduled height.
 	if bp.producerTransition != nil {
 		if err := validateTransitionBlock(bp.producerEpochs, blk); err != nil {
 			return err
 		}
-	} else if err := bp.externalAuthz.check(blk.ProducerID); err != nil {
+	} else if err := bp.externalAuthz.checkBlock(blk); err != nil {
 		return err
 	}
 
@@ -729,6 +771,17 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	}
 	if err := VerifyBlockSignature(blk); err != nil {
 		return fmt.Errorf("chain: external block authentication: %w", err)
+	}
+	// The issuance rule (issuance_rule.go): stateless, so it is checked
+	// before the replay copy. Inert below its activation height.
+	if err := CheckBlockIssuance(blk); err != nil {
+		return fmt.Errorf("chain: external block %w", err)
+	}
+	// The rc1120 transaction rules (tx_rules.go): every transaction must
+	// belong to a family a block may carry and have its shape; stateless,
+	// so also before the replay copy. Inert below the activation height.
+	if err := CheckBlockTxRules(blk); err != nil {
+		return fmt.Errorf("chain: external block %w", err)
 	}
 	ra, ok := bp.applier.(ChainReplayApplier)
 	if !ok {
@@ -847,6 +900,10 @@ func (bp *BlockProducer) TryAppendExternalBlock(blk *Block) error {
 	}
 	rs := bp.appendReceipts
 	bp.mu.Unlock()
+
+	// Shadow mode (rc1120_shadow.go): count what the rc1120 rules would
+	// refuse in this block below their height. It refuses nothing.
+	bp.rc1120ShadowCheck(blk)
 
 	if rs != nil {
 		storeExternalAppendReceipts(rs, blk, backup, time.Now())
