@@ -18,6 +18,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2026-12-02 | Hive release | QSDM Hive 1.4.29 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-12-01 | Hive release | QSDM Hive 1.4.28 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-23 | Hive release | QSDM Hive 1.4.27 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-22 | Hive release | QSDM Hive 1.4.26 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
@@ -66,9 +67,22 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2026-12-02: QSDM Hive 1.4.29
+
+- **What changed:** Hive 1.4.29 for Windows x64 and Linux x86-64 is the current
+  release. The Bug Bounty row gives hunters with equal CELL totals a shared place
+  and shows every tied hunter; the prize column shows the equal split for ties.
+  Hive uses React Router 7, and other libraries are updated. `qsdmcli` and the
+  miner are rebuilt; the wallet host, Edge Control 1.3.7 and the browser wallet
+  extension 0.6.1 are the same files as in Hive 1.4.28.
+- **What you must do:** nothing on Hive 1.4.21 or 1.4.28: the update arrives in
+  Hive; restart Hive when it asks. Hive 1.4.20 (Windows) and 1.4.17 (Linux)
+  cannot update themselves: install 1.4.29 by hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
 ## 2026-12-01: QSDM Hive 1.4.28
 
-- **What changed:** Hive 1.4.28 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.28 for Windows x64 and Linux x86-64 became the current
   release. Hive signs a message that names its website on an `Origin:` line, as
   the QSDM Account sign-in and wallet-link messages do, only when that website
   asks, and shows a plain QSDM Account approval that says it cannot send CELL.
