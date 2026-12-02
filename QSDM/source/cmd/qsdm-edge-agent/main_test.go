@@ -1,12 +1,18 @@
 package main
 
 import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 )
 
 func TestAgentRelayURLPrefersNewFieldAndSupportsLegacyCoordinator(t *testing.T) {
@@ -84,5 +90,39 @@ func TestDefaultComputeGatewayTokenFileUsesHiveApplicationData(t *testing.T) {
 	want := filepath.Join("QSDM-Hive", "namespace", "qsdm-mother-hive", "compute-gateway.token")
 	if got := defaultComputeGatewayTokenFile(); !strings.HasSuffix(got, want) {
 		t.Fatalf("default Compute Gateway token path = %q, want suffix %q", got, want)
+	}
+}
+
+func TestRelayIDIsDomainSeparatedHashOfPublicKey(t *testing.T) {
+	publicKey, _, err := mldsa87.GenerateKey(rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := publicKey.MarshalBinary()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded := hex.EncodeToString(raw)
+	want := sha256.Sum256(append([]byte("QSDM-EDGE-RELAY-ID\x00"), raw...))
+	plain := sha256.Sum256(raw)
+	var out bytes.Buffer
+	if err := runRelayID([]string{"--public-key", encoded}, &out); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.TrimSpace(out.String()); got != hex.EncodeToString(want[:]) || got == hex.EncodeToString(plain[:]) {
+		t.Fatalf("relay-id = %s", got)
+	}
+	file := filepath.Join(t.TempDir(), "relay.pub")
+	if err := os.WriteFile(file, []byte(strings.ToUpper(encoded)+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := runRelayID([]string{"--public-key-file", file}, &out); err != nil || strings.TrimSpace(out.String()) != hex.EncodeToString(want[:]) {
+		t.Fatalf("relay-id from file = %q, %v", out.String(), err)
+	}
+	for _, args := range [][]string{nil, {"--public-key", encoded, "--public-key-file", file}, {"--public-key", "abcd"}} {
+		if err := runRelayID(args, &out); err == nil {
+			t.Fatalf("relay-id %v accepted", args)
+		}
 	}
 }

@@ -76,6 +76,8 @@ func run(args []string) error {
 		return nil
 	case "token":
 		return runToken(args[1:])
+	case "relay-id":
+		return runRelayID(args[1:], os.Stdout)
 	case "relay", "coordinator":
 		return runRelay(args[1:])
 	case "agent":
@@ -111,6 +113,38 @@ func run(args []string) error {
 		printUsage(os.Stderr)
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+// runRelayID prints the consensus identity of a Relay public key: the value a
+// task manifest lists in authorized_relay_ids. It is
+// sha256("QSDM-EDGE-RELAY-ID\x00" || public key bytes) in hex
+// (edgepool.SettlementRelayID), not sha256(public key). The key is the
+// settlement_public_key from the Relay's authenticated /v1/status, given as
+// hex on --public-key or in a file; no private material is read.
+func runRelayID(args []string, out io.Writer) error {
+	flags := flag.NewFlagSet("relay-id", flag.ContinueOnError)
+	publicKey := flags.String("public-key", "", "Relay ML-DSA-87 public key (hex)")
+	publicKeyFile := flags.String("public-key-file", "", "file holding the Relay public key (hex)")
+	if err := flags.Parse(args); err != nil {
+		return err
+	}
+	if (*publicKey == "") == (*publicKeyFile == "") || flags.NArg() != 0 {
+		return errors.New("relay-id: give exactly one of --public-key or --public-key-file")
+	}
+	encoded := *publicKey
+	if *publicKeyFile != "" {
+		raw, err := os.ReadFile(*publicKeyFile)
+		if err != nil {
+			return err
+		}
+		encoded = string(raw)
+	}
+	relayID, err := edgepool.SettlementRelayID(encoded)
+	if err != nil {
+		return fmt.Errorf("relay-id: %w", err)
+	}
+	fmt.Fprintln(out, relayID)
+	return nil
 }
 
 func runToken(args []string) error {
@@ -557,6 +591,7 @@ func printUsage(w io.Writer) {
 	fmt.Fprintln(w, "  token             Generate a 256-bit pool token file")
 	fmt.Fprintln(w, "  relay             Aggregate agents and enforce QSDM Hive resource limits")
 	fmt.Fprintln(w, "  coordinator       Legacy alias for relay")
+	fmt.Fprintln(w, "  relay-id          Print the consensus relay ID (authorized_relay_ids entry) of a Relay public key")
 	fmt.Fprintln(w, "  configure-agent   Create a worker configuration file")
 	fmt.Fprintln(w, "  agent             Run an outbound-only CPU/RAM/GPU worker")
 	fmt.Fprintln(w, "  status            Show authenticated pool status")
