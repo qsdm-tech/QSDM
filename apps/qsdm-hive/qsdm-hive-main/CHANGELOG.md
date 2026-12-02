@@ -1,3 +1,9 @@
+## [1.4.29]
+
+- Bug Bounty row: hunters with equal CELL totals share a place ("1, 1, 3"), as on the qsdm.tech bounty page, and the medal follows the place. Every tied hunter is shown, so a hunter tied with 3rd (or with 10th on the all-time list) is no longer left out. Tied hunters are listed by who was paid first in the period, then by address. The prize column names the shared places, for example "Tied 1st–2nd: 1,000 / 500 CELL"; the app never splits a prize (#303).
+- Libraries: React Router 7 (react-router-dom 7.18.3, was 6.30.6). Updates within their ranges: ws, node-forge 1.4.4, http-proxy-middleware 2.0.12, terser 5.51.4 and tar 7.5.24; websocket-driver 0.8.3 and minimatch 11.0.10; the build scripts use rimraf 6 (#304); cross-spawn 7.1.2 (#286).
+- Native programs: `qsdmcli` and the miner are built from this release's source; the wallet host, the CUDA solver and the Edge programs (1.3.7) are the same files as in Hive 1.4.28. The browser wallet extension stays 0.6.1.
+
 ## [1.4.28]
 
 - Signing: when a message names its website on an `Origin:` line, as the QSDM Account sign-in and wallet-link messages do, Hive signs it only when that website asks. A QSDM Account message must name exactly one website. Other messages are signed as before.
