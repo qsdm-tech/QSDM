@@ -26,8 +26,13 @@ The [bug bounty](QSDM/docs/docs/BUG_BOUNTY.md) sets out the scope, severity
 tiers, rules of engagement (use a local node; no testing against other users'
 funds; no denial of service against the live producer), safe harbour,
 disclosure timeline (90 days) and payout process. The reward tiers and a
-50,000 CELL pool were confirmed by the owner on 17 October 2026; rewards are
-paid from the owner's own mined CELL by signed transfers and never minted.
+50,000 CELL pool were confirmed by the owner on 17 October 2026, and monthly
+top-3 prizes of 1,000, 500 and 250 CELL were added on 20 November 2026.
+Rewards are paid by signed transfers from the bug bounty wallet, which the
+owner refills from mined CELL and which is also the network's Security fund
+from block 1,210,000 (2 % of each mining reward while it holds less than
+100,000 CELL); nothing is minted for the bounty. Every payout is listed on the
+[bounty board](https://qsdm.tech/bounty.html).
 
 Security review runs as an open
 [community review](QSDM/docs/docs/COMMUNITY_REVIEW.md) with a public review
