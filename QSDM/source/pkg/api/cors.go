@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -19,6 +20,10 @@ type CORSConfig struct {
 	// with credentialed requests is forbidden by the Fetch spec and is
 	// silently ignored by every modern browser.
 	AllowedOrigins []string
+
+	// QSDM20SubmitOrigins adds exact origins for signed QSDM-20 submission.
+	// This route-specific allowance does not enable credentials.
+	QSDM20SubmitOrigins []string
 
 	// AllowedMethods lists CORS-permitted HTTP methods. Defaults to the
 	// minimum useful set if empty.
@@ -47,9 +52,13 @@ type CORSConfig struct {
 // once at config-load time so the hot path is an O(N) string match
 // instead of an O(N) ToLower+match.
 func (c *CORSConfig) NormalizedAllowedOrigins() []string {
+	return normalizeCORSOrigins(c.AllowedOrigins)
+}
+
+func normalizeCORSOrigins(origins []string) []string {
 	seen := map[string]struct{}{}
-	out := make([]string, 0, len(c.AllowedOrigins))
-	for _, o := range c.AllowedOrigins {
+	out := make([]string, 0, len(origins))
+	for _, o := range origins {
 		o = strings.TrimSpace(strings.ToLower(o))
 		if o == "" {
 			continue
@@ -112,6 +121,14 @@ func isPublicReadPath(p string) bool {
 	return false
 }
 
+func isQSDM20BrowserSubmit(r *http.Request) bool {
+	if r.URL.Path != qsdm20SubmitPath || !isCanonicalRecoveryPath(r) {
+		return false
+	}
+	return r.Method == http.MethodPost || (r.Method == http.MethodOptions &&
+		strings.EqualFold(strings.TrimSpace(r.Header.Get("Access-Control-Request-Method")), http.MethodPost))
+}
+
 // isPublicReadRequest: a GET or HEAD of a public read path, or the preflight
 // for one.
 func isPublicReadRequest(r *http.Request) bool {
@@ -145,6 +162,7 @@ func CORSMiddleware(cfg *CORSConfig) func(http.Handler) http.Handler {
 	}
 
 	allowedOrigins := cfg.NormalizedAllowedOrigins()
+	tokenSubmitOrigins := normalizeCORSOrigins(cfg.QSDM20SubmitOrigins)
 	allowedMethods := cfg.AllowedMethods
 	if len(allowedMethods) == 0 {
 		allowedMethods = []string{"GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"}
@@ -202,6 +220,12 @@ func CORSMiddleware(cfg *CORSConfig) func(http.Handler) http.Handler {
 				publicRead = true
 				matched = true
 			}
+			tokenSubmit := false
+			if !matched && len(tokenSubmitOrigins) > 0 && isQSDM20BrowserSubmit(r) {
+				originKey := strings.ToLower(origin)
+				tokenSubmit = originKey != "null" && originKey != "*" && slices.Contains(tokenSubmitOrigins, originKey)
+				matched = tokenSubmit
+			}
 
 			if !matched {
 				monitoring.RecordCORSRejection()
@@ -225,23 +249,25 @@ func CORSMiddleware(cfg *CORSConfig) func(http.Handler) http.Handler {
 				// wrong origin's ACAO header to the next caller.
 				w.Header().Add("Vary", "Origin")
 			}
-			if cfg.AllowCredentials && !useWildcard && !publicRead {
+			if cfg.AllowCredentials && !useWildcard && !publicRead && !tokenSubmit {
 				w.Header().Set("Access-Control-Allow-Credentials", "true")
 			}
 			if len(cfg.ExposedHeaders) > 0 {
 				w.Header().Set("Access-Control-Expose-Headers", strings.Join(cfg.ExposedHeaders, ", "))
 			}
 
-			if r.Method == http.MethodOptions && publicRead {
-				w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
-				w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type")
-				w.Header().Set("Access-Control-Max-Age", strconv.Itoa(int(maxAge.Seconds())))
-				w.WriteHeader(http.StatusNoContent)
-				return
-			}
 			if r.Method == http.MethodOptions {
-				w.Header().Set("Access-Control-Allow-Methods", strings.Join(allowedMethods, ", "))
-				w.Header().Set("Access-Control-Allow-Headers", strings.Join(allowedHeaders, ", "))
+				switch {
+				case publicRead:
+					w.Header().Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
+					w.Header().Set("Access-Control-Allow-Headers", "Accept, Content-Type")
+				case tokenSubmit:
+					w.Header().Set("Access-Control-Allow-Methods", http.MethodPost)
+					w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
+				default:
+					w.Header().Set("Access-Control-Allow-Methods", strings.Join(allowedMethods, ", "))
+					w.Header().Set("Access-Control-Allow-Headers", strings.Join(allowedHeaders, ", "))
+				}
 				w.Header().Set("Access-Control-Max-Age", strconv.Itoa(int(maxAge.Seconds())))
 				w.WriteHeader(http.StatusNoContent)
 				return
@@ -258,6 +284,7 @@ func CORSMiddleware(cfg *CORSConfig) func(http.Handler) http.Handler {
 //
 //	QSDM_CORS_ALLOWED_ORIGINS — comma-separated list of allowed origins
 //	QSDM_CORS_ALLOW_CREDENTIALS — "true" enables credentialed CORS
+//	QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS — exact origins for credential-free token submission
 func LoadCORSConfigFromEnv(getenv func(string) string) *CORSConfig {
 	if getenv == nil {
 		return &CORSConfig{}
@@ -272,6 +299,9 @@ func LoadCORSConfigFromEnv(getenv func(string) string) *CORSConfig {
 	}
 	if v := strings.ToLower(strings.TrimSpace(getenv("QSDM_CORS_ALLOW_CREDENTIALS"))); v == "1" || v == "true" || v == "yes" || v == "on" {
 		cfg.AllowCredentials = true
+	}
+	if raw := getenv("QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS"); raw != "" {
+		cfg.QSDM20SubmitOrigins = strings.Split(raw, ",")
 	}
 	return cfg
 }

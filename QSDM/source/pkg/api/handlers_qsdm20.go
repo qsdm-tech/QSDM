@@ -34,6 +34,8 @@ import (
 	"github.com/blackbeardONE/QSDM/pkg/mempool"
 )
 
+const qsdm20SubmitPath = "/api/v1/qsdm20/submit"
+
 const (
 	qsdm20TokenPrefix    = "/api/v1/qsdm20/tokens/"
 	qsdm20BalancesPrefix = "/api/v1/qsdm20/balances/"
