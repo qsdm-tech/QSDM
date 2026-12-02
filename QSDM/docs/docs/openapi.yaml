@@ -1757,11 +1757,12 @@ paths:
     get:
       tags:
         - Wallet
-      summary: Get the node wallet's address
+      summary: Get the temporary node wallet's address
       description: |
-        Returns the address of the node's own wallet, the one
-        `POST /wallet/send` spends from, whoever the caller is. It is not the
-        caller's address.
+        Returns the address of the temporary wallet used by
+        `POST /wallet/send` for node diagnostics. Its key is discarded on
+        restart. Use an address from a persistent Hive or qsdmcli wallet to
+        receive CELL.
       operationId: getAddress
       x-qsdm-access: authenticated
       security:
@@ -8311,6 +8312,12 @@ components:
         address:
           type: string
           description: Address of the node's own wallet (lowercase hex SHA-256 of its public key).
+        persistent:
+          type: boolean
+          description: Always false because the node wallet is temporary.
+        warning:
+          type: string
+          description: Guidance to use a persistent wallet address to receive CELL.
 
     WalletMintGoneResponse:
       type: object

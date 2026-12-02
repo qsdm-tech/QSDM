@@ -223,6 +223,13 @@ log_file  = "/app/logs/qsdm.log"
 log_level = "info"
 ```
 
+When joining an existing network, use its published Proof-of-Entanglement
+activation height for `poe_activation_height`. A value of `0` leaves transfer
+parent checks disabled. For a new private network that uses PoE, have every
+validator agree on the same nonzero height before accepting transfers under
+that rule. [QSDM consensus rules](CONSENSUS_RULES.md) lists the public CELL
+network's settings.
+
 Run a config check:
 
 ```bash
