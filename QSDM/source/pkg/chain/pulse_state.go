@@ -381,7 +381,7 @@ func (s *PulseStateStore) apply(tx *mempool.Tx, accounts *AccountStore, h uint64
 	// No copy of the whole PULSE store or account store per transaction (pulse_undo.go): every op below checks
 	// before it changes the PULSE store, and undo puts back just the accounts this transaction changed. The sender
 	// is charged first, as before, so a failing tx returns the same error it always did.
-	undo := newPulseAccountUndo(accounts)
+	undo := newAccountUndo(accounts)
 	if accounts != nil {
 		undo.touch(tx.Sender)
 		if err := accounts.ChargeAndBumpNonceAllowCreate(tx.Sender, tx.Fee, tx.Nonce); err != nil {
@@ -424,7 +424,7 @@ func (s *PulseStateStore) apply(tx *mempool.Tx, accounts *AccountStore, h uint64
 
 // reclaim and settle change the PULSE store only after their last check that can fail (apply relies on it: a failed
 // op is undone in the accounts only), and record every account they move CELL between in undo first.
-func (s *PulseStateStore) reclaim(owner string, proofs []string, accounts *AccountStore, undo *pulseAccountUndo, h uint64) error {
+func (s *PulseStateStore) reclaim(owner string, proofs []string, accounts *AccountStore, undo *accountUndo, h uint64) error {
 	p := PulseParamsSnapshot()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -488,7 +488,7 @@ func pulseMove(accounts *AccountStore, from, to string, dust uint64) error {
 // pulseCarry is the pool's keyless carry account: it holds carried balances.
 func pulseCarry(pool string) string { return PulseEscrowAddress(pool, pool) }
 
-func (s *PulseStateStore) settle(sender string, a PulseAction, accounts *AccountStore, undo *pulseAccountUndo, h uint64) error {
+func (s *PulseStateStore) settle(sender string, a PulseAction, accounts *AccountStore, undo *accountUndo, h uint64) error {
 	params := PulseParamsSnapshot()
 	body, err := hex.DecodeString(a.Batch)
 	if err != nil {

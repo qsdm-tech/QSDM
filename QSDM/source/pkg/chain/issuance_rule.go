@@ -26,10 +26,11 @@ import (
 //	   unknown-contract transfer from it is refused.
 //	R2 the float sum of the block's funder amounts, in block order, is at most
 //	   ScheduledRewardCell(height) * (1 + IssuanceSumSlack): the reward the
-//	   schedule pays at that height (EmissionSchedule.BlockRewardDust), with
-//	   the producer's own slack for the float split of one reward over several
-//	   miners (PreSeal I3). A reward's gross amount counts, whatever part of it
-//	   fills a deferred bond or goes to a PULSE escrow.
+//	   schedule pays at that height (EmissionSchedule.RewardDustAt, so 4.56
+//	   CELL from the network-rewards height), with the producer's own slack
+//	   for the float split of one reward over several miners (PreSeal I3). A
+//	   reward's gross amount counts, whatever part of it fills a deferred
+//	   bond, goes to a PULSE escrow or goes to the three network funds.
 //
 // The rule is stateless (the block and its height decide it), so it runs
 // before the expensive replay copy. Every honest block passes it: the
@@ -61,7 +62,7 @@ func IssuanceRuleActiveAt(h uint64) bool { return RC1120RulesActiveAt(h) }
 // CELL, exactly as the producer computes it (blockdriver rewardCellForHeight,
 // legacymining.DefaultRewardCell).
 func ScheduledRewardCell(height uint64) float64 {
-	return float64(DefaultEmissionSchedule().BlockRewardDust(height)) / float64(DustPerCell)
+	return float64(DefaultEmissionSchedule().RewardDustAt(height)) / float64(DustPerCell)
 }
 
 // isFunderHeartbeat is the driver's heartbeat shape.
