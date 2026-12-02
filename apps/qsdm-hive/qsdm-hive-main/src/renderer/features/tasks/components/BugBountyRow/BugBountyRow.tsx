@@ -8,6 +8,7 @@ import {
   QueryKeys,
 } from 'renderer/services';
 import {
+  describeQsdmBountyMonthlyPrize,
   formatQsdmBountyCell,
   formatQsdmBountyMonthlyPrize,
   getQsdmBountyLeaderboard,
@@ -89,7 +90,16 @@ function HunterTable({
             </td>
             <td className="py-1 pr-2 text-right">{row.reports}</td>
             {prizeColumn && (
-              <td className="py-1 text-right">
+              // A tie's share: tied hunters split the prizes of the places
+              // they span equally; the tooltip shows the sum being split.
+              <td
+                className="py-1 text-right"
+                title={
+                  'places' in row
+                    ? describeQsdmBountyMonthlyPrize(row)
+                    : undefined
+                }
+              >
                 {'places' in row ? formatQsdmBountyMonthlyPrize(row) : '—'}
               </td>
             )}
