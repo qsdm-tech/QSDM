@@ -490,8 +490,23 @@ func settlementPendingProofIDs(state tenantSettlementState) map[ResourceKind]str
 	return out
 }
 
-func sortedUnconsumedReceipts(receipts []Receipt, consumed map[string]string, motherID string, resource ResourceKind, cutoff time.Time, limit int) []Receipt {
-	selected := make([]Receipt, 0, limit)
+// SettlementReceiptMaxAge is how old a verified receipt may be and still be
+// settled. The chain refuses a pooled settlement whose window ended more than
+// 24 hours before the signed action; one hour is left for the Mother Hive to
+// submit and for the block to commit.
+const SettlementReceiptMaxAge = 23 * time.Hour
+
+// sortedUnconsumedReceipts picks the receipts of the next settlement proof.
+// It starts from the OLDEST unconsumed receipt that can still settle (accepted
+// at or after cutoff) and takes the receipts accepted within span of it, so a
+// backlog older than span is paid in later proofs instead of being skipped.
+// span keeps one proof inside the chain's two-hour window rule.
+func sortedUnconsumedReceipts(receipts []Receipt, consumed map[string]string, motherID string, resource ResourceKind, cutoff time.Time, span time.Duration, limit int) []Receipt {
+	type candidate struct {
+		receipt  Receipt
+		accepted time.Time
+	}
+	candidates := make([]candidate, 0, limit)
 	for _, receipt := range receipts {
 		if receipt.Resource != resource || normalizeReceiptMotherID(receipt.MotherID) != normalizeReceiptMotherID(motherID) {
 			continue
@@ -503,12 +518,26 @@ func sortedUnconsumedReceipts(receipts []Receipt, consumed map[string]string, mo
 		if err != nil || accepted.Before(cutoff) {
 			continue
 		}
-		selected = append(selected, receipt)
+		candidates = append(candidates, candidate{receipt: receipt, accepted: accepted.UTC()})
+	}
+	if len(candidates) == 0 {
+		return []Receipt{}
+	}
+	sort.Slice(candidates, func(i, j int) bool {
+		if !candidates[i].accepted.Equal(candidates[j].accepted) {
+			return candidates[i].accepted.Before(candidates[j].accepted)
+		}
+		return candidates[i].receipt.ReceiptID < candidates[j].receipt.ReceiptID
+	})
+	end := candidates[0].accepted.Add(span)
+	selected := make([]Receipt, 0, limit)
+	for _, item := range candidates {
+		if len(selected) >= limit || item.accepted.After(end) {
+			break
+		}
+		selected = append(selected, item.receipt)
 	}
 	sort.Slice(selected, func(i, j int) bool { return selected[i].ReceiptID < selected[j].ReceiptID })
-	if len(selected) > limit {
-		selected = selected[:limit]
-	}
 	return selected
 }
 
@@ -595,7 +624,8 @@ func (c *Coordinator) LatestSettlementProofForMother(motherID string, resource R
 		c.settlement.ConsumedReceipts,
 		motherID,
 		resource,
-		now.UTC().Add(-c.config.ProofWindow),
+		now.UTC().Add(-SettlementReceiptMaxAge),
+		c.config.ProofWindow,
 		c.config.MaxProofReceipts,
 	)
 	if len(selected) == 0 {

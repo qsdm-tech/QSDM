@@ -5,6 +5,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -103,6 +104,12 @@ func NewRelay(config RelayConfig) (*Relay, error) {
 }
 
 func NewCoordinator(config CoordinatorConfig) (*Coordinator, error) {
+	// Separate credentials must really be separate: a Mother Hive token with
+	// the agent token's bytes lets every worker act as Mother Hive.
+	if len(config.AgentToken) > 0 && len(config.MotherToken) > 0 &&
+		subtle.ConstantTimeCompare(config.AgentToken, config.MotherToken) == 1 {
+		return nil, errors.New("relay Mother Hive token must differ from the agent token")
+	}
 	if len(config.AgentToken) == 0 {
 		config.AgentToken = config.Token
 	}
@@ -133,8 +140,14 @@ func NewCoordinator(config CoordinatorConfig) (*Coordinator, error) {
 	if config.JobTTL <= 0 {
 		config.JobTTL = 2 * time.Minute
 	}
+	// ProofWindow is the longest span of receipts in one settlement proof
+	// (the chain refuses a window over two hours). Older unconsumed receipts
+	// are settled in later proofs, up to SettlementReceiptMaxAge.
 	if config.ProofWindow <= 0 {
 		config.ProofWindow = time.Hour
+	}
+	if config.ProofWindow > 2*time.Hour {
+		config.ProofWindow = 2 * time.Hour
 	}
 	if config.MaxClockSkew <= 0 {
 		config.MaxClockSkew = 2 * time.Minute
