@@ -244,40 +244,76 @@ const sumByAddress = (payouts: QsdmBountyPayout[]) => {
     }
     sums.set(payout.address, sum);
   });
-  // Most CELL first; then most reports; then whoever was paid first.
+  // Most CELL first. Equal CELL is a tie (see rankQsdmBountyTies); among tied
+  // hunters the one paid first is listed first, then by address, for display only.
   return Array.from(sums.values()).sort(
     (a, b) =>
       b.totalCell - a.totalCell ||
-      b.reports - a.reports ||
       a.firstTime - b.firstTime ||
       a.address.localeCompare(b.address)
   );
 };
 
-/** The top hunters by all CELL received (bounties and prizes). */
+/**
+ * Shared ("1, 1, 3") ranks over hunters already sorted by CELL: hunters with
+ * equal CELL get the same rank and share the places they span, as the bounty
+ * rules say ("Ties share places"). The same rule as qsdm.tech/bounty.html.
+ */
+export const rankQsdmBountyTies = (cells: number[]) => {
+  const ranks: { rank: number; places: number }[] = [];
+  let start = 0;
+  while (start < cells.length) {
+    let end = start + 1;
+    while (end < cells.length && cells[end] === cells[start]) end += 1;
+    for (let i = start; i < end; i += 1) {
+      ranks.push({ rank: start + 1, places: end - start });
+    }
+    start = end;
+  }
+  return ranks;
+};
+
+/** The top hunters by all CELL received (bounties and prizes). Hunters tied at the last rank shown are all shown. */
 export const getQsdmBountyLeaderboard = (
   ledger: QsdmBountyLedger,
   myAddresses: (string | null | undefined)[],
   size = QSDM_BOUNTY_LEADERBOARD_SIZE
 ): QsdmBountyHunterRow[] => {
   const mine = normalizeAddresses(myAddresses);
-  return sumByAddress(ledger.payouts)
-    .slice(0, size)
+  const sums = sumByAddress(ledger.payouts);
+  const ranks = rankQsdmBountyTies(sums.map((sum) => sum.totalCell));
+  return sums
     .map((sum, index) => ({
-      rank: index + 1,
+      rank: ranks[index].rank,
       address: sum.address,
       hunter: sum.hunter || shortenQsdmAddress(sum.address),
       totalCell: sum.totalCell,
       reports: sum.reports,
       isYou: mine.has(sum.address),
-    }));
+    }))
+    .filter((row) => row.rank <= size);
 };
 
+export const QSDM_BOUNTY_MONTHLY_PLACES = 3;
+
 export interface QsdmBountyMonthlyRow extends QsdmBountyHunterRow {
+  /** The prize of this hunter's place; 0 when tied (see placePrizesCell) or past the prize places. */
   prizeCell: number;
+  /** True when other hunters have the same CELL this month: they share the places they span. */
+  tied: boolean;
+  /** The places a tie spans, e.g. [1, 2]; one place when not tied. */
+  places: number[];
+  /** The prizes of those places that have one, e.g. [1000, 500]. */
+  placePrizesCell: number[];
 }
 
-/** The current UTC calendar month's top 3 by bounty payouts, with the prize each would get. */
+/**
+ * The current UTC calendar month's top 3 by bounty payouts (prizes do not
+ * count), with the prize of each place. Ties share places: hunters with equal
+ * CELL get the same rank and share the places they span, and every hunter
+ * tied within the top 3 is shown. Who takes which prize of a shared tie is the
+ * owner's call when paying; it is never split here.
+ */
 export const getQsdmBountyMonthlyTop = (
   ledger: QsdmBountyLedger,
   myAddresses: (string | null | undefined)[],
@@ -293,17 +329,53 @@ export const getQsdmBountyMonthlyTop = (
     return payout.kind === 'bounty' && time >= monthStart && time < monthEnd;
   });
   const mine = normalizeAddresses(myAddresses);
-  return sumByAddress(thisMonth)
-    .slice(0, 3)
-    .map((sum, index) => ({
-      rank: index + 1,
-      address: sum.address,
-      hunter: sum.hunter || shortenQsdmAddress(sum.address),
-      totalCell: sum.totalCell,
-      reports: sum.reports,
-      isYou: mine.has(sum.address),
-      prizeCell: prizes[index] ?? 0,
-    }));
+  const sums = sumByAddress(thisMonth);
+  const ranks = rankQsdmBountyTies(sums.map((sum) => sum.totalCell));
+  return sums
+    .map((sum, index) => {
+      const { rank, places: count } = ranks[index];
+      const places = Array.from({ length: count }, (_, i) => rank + i);
+      const placePrizesCell = places
+        .map((place) => prizes[place - 1] ?? 0)
+        .filter((prize) => prize > 0);
+      return {
+        rank,
+        address: sum.address,
+        hunter: sum.hunter || shortenQsdmAddress(sum.address),
+        totalCell: sum.totalCell,
+        reports: sum.reports,
+        isYou: mine.has(sum.address),
+        prizeCell: count === 1 ? prizes[rank - 1] ?? 0 : 0,
+        tied: count > 1,
+        places,
+        placePrizesCell,
+      };
+    })
+    .filter((row) => row.rank <= QSDM_BOUNTY_MONTHLY_PLACES);
+};
+
+const ordinal = (place: number) => {
+  const tens = place % 100;
+  if (tens >= 11 && tens <= 13) return `${place}th`;
+  return `${place}${
+    ({ 1: 'st', 2: 'nd', 3: 'rd' } as Record<number, string>)[place % 10] ||
+    'th'
+  }`;
+};
+
+/**
+ * The prize column's text, the same words as qsdm.tech/bounty.html:
+ * "1,000 CELL", or for a tie "Tied 1st–2nd: 1,000 / 500 CELL", or "—".
+ */
+export const formatQsdmBountyMonthlyPrize = (row: QsdmBountyMonthlyRow) => {
+  const amounts = row.placePrizesCell.map((cell) =>
+    Math.round(cell).toLocaleString('en-US')
+  );
+  if (!row.tied) return amounts.length ? `${amounts[0]} CELL` : '—';
+  const span = `Tied ${ordinal(row.places[0])}–${ordinal(
+    row.places[row.places.length - 1]
+  )}`;
+  return amounts.length ? `${span}: ${amounts.join(' / ')} CELL` : span;
 };
 
 /** Whole CELL with thousands separators: 1,000 CELL. */
