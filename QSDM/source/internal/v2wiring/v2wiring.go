@@ -1108,5 +1108,9 @@ func (w *Wired) AttachToProducer(bp *chain.BlockProducer) {
 	if w.PulseState != nil {
 		api.SetPulseStateProvider(w.PulseState, bp.TipHeight)
 		chain.SetPulseAdmissionState(w.PulseState, func() uint64 { return bp.TipHeight() + 1 })
+		// The PULSE join policy: only an owner with an active miner enrollment can join (mempool only).
+		if w.EnrollmentState != nil {
+			chain.SetPulseAdmissionEnrollment(w.EnrollmentState.OwnsActiveEnrollment)
+		}
 	}
 }

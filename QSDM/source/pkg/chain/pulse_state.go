@@ -359,19 +359,18 @@ func (s *PulseStateStore) apply(tx *mempool.Tx, accounts *AccountStore, h uint64
 	if err != nil {
 		return err
 	}
-	snapshot := s.ChainReplayClone().(*PulseStateStore)
-	var accSnap *AccountStore
+	// No copy of the whole PULSE store or account store per transaction (pulse_undo.go): every op below checks
+	// before it changes the PULSE store, and undo puts back just the accounts this transaction changed. The sender
+	// is charged first, as before, so a failing tx returns the same error it always did.
+	undo := newPulseAccountUndo(accounts)
 	if accounts != nil {
-		accSnap = accounts.Clone()
+		undo.touch(tx.Sender)
 		if err := accounts.ChargeAndBumpNonceAllowCreate(tx.Sender, tx.Fee, tx.Nonce); err != nil {
 			return err
 		}
 	}
 	fail := func(err error) error {
-		_ = s.RestoreFromChainReplay(snapshot)
-		if accounts != nil {
-			accounts.RestoreFrom(accSnap)
-		}
+		undo.restore()
 		return err
 	}
 	switch a.Op {
@@ -393,18 +392,20 @@ func (s *PulseStateStore) apply(tx *mempool.Tx, accounts *AccountStore, h uint64
 		s.stats.Leaves++
 		s.mu.Unlock()
 	case "reclaim":
-		if err := s.reclaim(tx.Sender, a.Proofs, accounts, h); err != nil {
+		if err := s.reclaim(tx.Sender, a.Proofs, accounts, undo, h); err != nil {
 			return fail(err)
 		}
 	case "settle":
-		if err := s.settle(tx.Sender, a, accounts, h); err != nil {
+		if err := s.settle(tx.Sender, a, accounts, undo, h); err != nil {
 			return fail(err)
 		}
 	}
 	return nil
 }
 
-func (s *PulseStateStore) reclaim(owner string, proofs []string, accounts *AccountStore, h uint64) error {
+// reclaim and settle change the PULSE store only after their last check that can fail (apply relies on it: a failed
+// op is undone in the accounts only), and record every account they move CELL between in undo first.
+func (s *PulseStateStore) reclaim(owner string, proofs []string, accounts *AccountStore, undo *pulseAccountUndo, h uint64) error {
 	p := PulseParamsSnapshot()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -426,6 +427,10 @@ func (s *PulseStateStore) reclaim(owner string, proofs []string, accounts *Accou
 		moves = append(moves, move{PulseEscrowAddress(e.Pool, e.Owner), e.Dust})
 	}
 	if accounts != nil {
+		undo.touch(owner)
+		for _, m := range moves {
+			undo.touch(m.from)
+		}
 		for _, m := range moves {
 			if err := pulseMove(accounts, m.from, owner, m.dust); err != nil {
 				return err
@@ -464,7 +469,7 @@ func pulseMove(accounts *AccountStore, from, to string, dust uint64) error {
 // pulseCarry is the pool's keyless carry account: it holds carried balances.
 func pulseCarry(pool string) string { return PulseEscrowAddress(pool, pool) }
 
-func (s *PulseStateStore) settle(sender string, a PulseAction, accounts *AccountStore, h uint64) error {
+func (s *PulseStateStore) settle(sender string, a PulseAction, accounts *AccountStore, undo *pulseAccountUndo, h uint64) error {
 	params := PulseParamsSnapshot()
 	body, err := hex.DecodeString(a.Batch)
 	if err != nil {
@@ -562,6 +567,13 @@ func (s *PulseStateStore) settle(sender string, a PulseAction, accounts *Account
 	}
 	if accounts != nil {
 		carry := pulseCarry(sender)
+		undo.touch(carry)
+		for _, m := range moves {
+			undo.touch(m.from)
+		}
+		for _, p := range res.Payouts {
+			undo.touch(string(p.To))
+		}
 		for _, m := range moves {
 			if err := pulseMove(accounts, m.from, carry, m.dust); err != nil {
 				return fmt.Errorf("pulse: escrow %s: %w", m.from, err)

@@ -686,13 +686,20 @@ func storeProduceBlockReceipts(rs *ReceiptStore, blk *Block, outcomes []localTxO
 }
 
 // storeExternalAppendReceipts emits one receipt per non-nil tx by replaying blk.Transactions in order from
-// preBlock (the live applier snapshot before this block was applied). Matches ProduceBlockWithReceipts:
-// trial apply on a clone, then advance sequential state only on success; failed txs get TxFailed logs only.
+// preBlock (the live applier snapshot before this block was applied). A failed tx gets TxFailed logs only and
+// does not advance the sequential state.
+//
+// Each tx is applied once, straight to the sequential copy. This used to copy the whole state before every tx (a
+// trial apply), so a block of N txs cost N copies of every store on every follower, and a flood of cheap txs could
+// push a follower past the block interval. The trial bought nothing: the only caller,
+// TryAppendExternalBlock, has already replayed the same txs from the same state, so they all apply. Should one fail
+// anyway, the sequential copy is rebuilt from preBlock and the txs applied so far, exactly as the trial left it.
 func storeExternalAppendReceipts(rs *ReceiptStore, blk *Block, preBlock ChainReplayApplier, now time.Time) {
 	if rs == nil || blk == nil || preBlock == nil {
 		return
 	}
 	sequential := preBlock.ChainReplayClone()
+	var applied []*mempool.Tx
 	for i, tx := range blk.Transactions {
 		if tx == nil {
 			continue
@@ -706,8 +713,11 @@ func storeExternalAppendReceipts(rs *ReceiptStore, blk *Block, preBlock ChainRep
 			Timestamp:    now,
 			IndexInBlock: i,
 		}
-		trial := sequential.ChainReplayClone()
-		if err := trial.ApplyTx(tx); err != nil {
+		if err := sequential.ApplyTx(tx); err != nil {
+			sequential = preBlock.ChainReplayClone()
+			for _, done := range applied {
+				_ = sequential.ApplyTx(done)
+			}
 			receipt.Status = ReceiptFailed
 			receipt.Error = err.Error()
 			failData := map[string]interface{}{"error": err.Error()}
@@ -716,17 +726,7 @@ func storeExternalAppendReceipts(rs *ReceiptStore, blk *Block, preBlock ChainRep
 			rs.Store(receipt)
 			continue
 		}
-		if err := sequential.ApplyTx(tx); err != nil {
-			receipt.Status = ReceiptFailed
-			receipt.Error = err.Error()
-			seqFail := map[string]interface{}{
-				"error": fmt.Sprintf("sequential apply after successful trial: %v", err),
-			}
-			applyReceiptContractFromTx(receipt, tx, seqFail)
-			receipt.Logs = []LogEntry{{Topic: "TxFailed", Data: seqFail, Index: 0}}
-			rs.Store(receipt)
-			return
-		}
+		applied = append(applied, tx)
 		receipt.Status = ReceiptSuccess
 		okData := map[string]interface{}{
 			"sender": tx.Sender, "recipient": tx.Recipient, "amount": tx.Amount,
