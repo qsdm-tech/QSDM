@@ -2,6 +2,7 @@
 
 - Bug Bounty row: hunters with equal CELL totals share a place ("1, 1, 3"), as on the qsdm.tech bounty page, and the medal follows the place. Every tied hunter is shown, so a hunter tied with 3rd (or with 10th on the all-time list) is no longer left out. Tied hunters are listed by who was paid first in the period, then by address. The prize column shows the equal split for ties, for example "750 CELL each" (#303 and the tie-split change).
 - Libraries: React Router 7 (react-router-dom 7.18.3, was 6.30.6). Updates within their ranges: ws, node-forge 1.4.4, http-proxy-middleware 2.0.12, terser 5.51.4 and tar 7.5.24; websocket-driver 0.8.3 and minimatch 11.0.10; the build scripts use rimraf 6 (#304); cross-spawn 7.1.2 (#286).
+- Tokens: `qsdmcli wallet sign-token-tx` signs QSDM-20 token transactions with the network fee of 100 dust (0.000001 CELL, burned) by default and refuses a lower fee, which the network would refuse from block 1,400,000 (#312).
 - Native programs: `qsdmcli` and the miner are built from this release's source; the wallet host, the CUDA solver and the Edge programs (1.3.7) are the same files as in Hive 1.4.28. The browser wallet extension stays 0.6.1.
 
 ## [1.4.28]
