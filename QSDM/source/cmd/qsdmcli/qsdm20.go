@@ -39,6 +39,14 @@ import (
 	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 )
 
+// qsdm20MinFeeDust is the smallest fee_dust the network accepts for a token
+// transaction from the activation height on (QSDM_20.md, "Fee"): 100 dust,
+// 0.000001 CELL, burned. Nodes refuse a lower fee with 422, so
+// sign-token-tx uses it when no fee is given and refuses to sign below it.
+// It mirrors the node's consensus floor (chain.QSDM20MinFeeDust in the
+// release builds); keep the two equal.
+const qsdm20MinFeeDust uint64 = 100
+
 // qsdm20SubmitBody mirrors pkg/api.QSDM20SubmitRequest, the body of
 // POST /api/v1/qsdm20/submit.
 type qsdm20SubmitBody struct {
@@ -105,7 +113,7 @@ func (c *CLI) walletSignTokenTx(args []string) error {
 	txFile := fs.String("tx-file", "-", "QSDM-20 action JSON, or {\"payload\": action, \"nonce\": N, \"fee_dust\": N} ('-' for stdin)")
 	nonceFlag := fs.String("nonce", "", "the sender's current account nonce (0 is a valid nonce)")
 	autoNonce := fs.Bool("auto-nonce", false, "read the account nonce from --api-url (GET /api/v1/mining/account)")
-	feeFlag := fs.String("fee-dust", "", "fee in dust (1 CELL = 100000000 dust), burned; default: the file's fee_dust, else 0")
+	feeFlag := fs.String("fee-dust", "", "fee in dust (1 CELL = 100000000 dust), burned; at least 100 (the network minimum); default: the file's fee_dust, else 100")
 	apiURL := fs.String("api-url", defaultWalletAPIURL(), "node base URL for --auto-nonce (no trailing slash)")
 	timeout := fs.Duration("api-timeout", 10*time.Second, "HTTP timeout for --auto-nonce")
 	if err := fs.Parse(args); err != nil {
@@ -166,7 +174,7 @@ func (c *CLI) walletSignTokenTx(args []string) error {
 			return fmt.Errorf("--auto-nonce: %w", err)
 		}
 	}
-	var feeDust uint64
+	feeDust := qsdm20MinFeeDust
 	if input.FeeDust != nil {
 		feeDust = *input.FeeDust
 	}
@@ -174,6 +182,10 @@ func (c *CLI) walletSignTokenTx(args []string) error {
 		if feeDust, err = strconv.ParseUint(*feeFlag, 10, 64); err != nil {
 			return fmt.Errorf("--fee-dust: %w", err)
 		}
+	}
+	if feeDust < qsdm20MinFeeDust {
+		return fmt.Errorf("fee_dust %d is below the network minimum of %d dust (0.000001 CELL, burned): nodes refuse it with 422; sign with --fee-dust %d or more, or leave the fee out to use %d",
+			feeDust, qsdm20MinFeeDust, qsdm20MinFeeDust, qsdm20MinFeeDust)
 	}
 	if _, err := chain.QSDM20FeeCell(feeDust); err != nil {
 		return err

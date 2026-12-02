@@ -104,9 +104,10 @@ it is not the CELL network gateway or another Hive client.
 - Go SDK — `go get github.com/blackbeardONE/QSDM/QSDM/source/sdk/go`
   (source at `QSDM/source/sdk/go/`; it is its own Go module so the path
   resolves, since the parent module's declared path does not match its
-  location in the repo). JavaScript SDK: `qsdm-sdk` on npm. Version
-  **0.5.0** is both the current source and the npm latest, including the
-  corrected `/api/v1/transactions/{id}` route and CELL Stream runtime. Do not
+  location in the repo). JavaScript SDK: `qsdm-sdk` on npm. The source is
+  **0.5.1** (QSDM-20 fee defaults to the 100-dust minimum); the npm latest is
+  0.5.0 until 0.5.1 is published, including the corrected
+  `/api/v1/transactions/{id}` route and CELL Stream runtime. Do not
   publish the superseded 0.3.1 audit-branch package.
 - WASM wallet module; OpenAPI + API reference; 25+ operator runbooks.
 - Docker / Kubernetes deploy manifests; signed Core releases (Sigstore) and SBOM; Hive installers are signed with the QSDM v2 release key (see [Downloads and verification](DOWNLOADS_AND_VERIFICATION.md)).

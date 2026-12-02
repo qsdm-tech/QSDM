@@ -337,6 +337,22 @@ const QSDM20_TX_ID_PREFIX = 'qsdm20-';
 const QSDM20_MAX_UNITS = '115792089237316195423570985008687907853269984665640564039457584007913129639935';
 const QSDM20_MAX_UNITS_BIG = BigInt(QSDM20_MAX_UNITS);
 const UINT64_MAX = BigInt('18446744073709551615');
+// The smallest fee_dust the network accepts for a token transaction
+// (QSDM_20.md, "Fee"): 100 dust, 0.000001 CELL, burned. Nodes refuse a lower
+// fee, 0 included, with 422. It mirrors the node's consensus floor
+// (chain.QSDM20MinFeeDust in the release builds).
+const QSDM20_MIN_FEE_DUST = 100;
+
+// The fee of a QSDM-20 transaction as a decimal string; throws a RangeError
+// under QSDM20_MIN_FEE_DUST.
+function qsdm20Fee(value, name) {
+    const text = qsdm20Uint64(value, name);
+    if (BigInt(text) < BigInt(QSDM20_MIN_FEE_DUST)) {
+        throw new RangeError(`qsdm: ${name} ${text} is below the network minimum of ${QSDM20_MIN_FEE_DUST} dust ` +
+            `(0.000001 CELL, burned); nodes refuse it with 422`);
+    }
+    return text;
+}
 const QSDM20_SYMBOL_PATTERN = /^[A-Z0-9]{1,12}$/;
 // Unicode category Cc, which a token name may not contain.
 const QSDM20_CONTROL_PATTERN = /[\u0000-\u001f\u007f-\u009f]/;
@@ -1036,7 +1052,9 @@ class QSDMClient {
     /**
      * Builds an unsigned QSDM-20 transaction { sender, nonce, fee_dust,
      * payload }. Reads the sender's account nonce unless `nonce` is given;
-     * the sender needs a CELL account (the fee, even 0, is charged to it).
+     * the sender needs a CELL account (the fee is charged to it). `feeDust`
+     * defaults to QSDM20_MIN_FEE_DUST (100 dust, burned); a lower fee throws
+     * a RangeError, because nodes refuse it.
      * nonce and fee_dust come back as decimal strings so 64-bit values stay
      * exact. Nodes refuse token transactions until the network sets an
      * activation height (getNodeStatus().extra.consensus_auth.qsdm20_active).
@@ -1047,7 +1065,8 @@ class QSDMClient {
     async prepareQSDM20(request = {}) {
         const sender = qsdm20Address(request.sender, 'sender');
         const payload = validateQSDM20Action(request.payload);
-        const feeDust = qsdm20Uint64(request.feeDust === undefined ? 0 : request.feeDust, 'feeDust');
+        const feeDust = qsdm20Fee(request.feeDust === undefined || request.feeDust === null
+            ? QSDM20_MIN_FEE_DUST : request.feeDust, 'feeDust');
         if (request.nonce !== undefined && request.nonce !== null) {
             return { sender, nonce: qsdm20Uint64(request.nonce, 'nonce'), fee_dust: feeDust, payload };
         }
@@ -1068,12 +1087,14 @@ class QSDMClient {
      * acted on, or the id a create gives the new token. A refusal throws an
      * ApiError: 422 for a broken rule (nothing is charged), including every
      * token transaction before the activation height; 503 where submission
-     * is not available.
+     * is not available. A fee under QSDM20_MIN_FEE_DUST throws a RangeError
+     * before anything is sent.
      */
     async submitQSDM20(tx) {
         if (!tx || typeof tx !== 'object' || !tx.signature || !tx.public_key) {
             throw new TypeError('qsdm: the QSDM-20 transaction is not signed (signature and public_key are required)');
         }
+        qsdm20Fee(tx.fee_dust !== undefined ? tx.fee_dust : (tx.feeDust !== undefined ? tx.feeDust : 0), 'fee_dust');
         const publicKey = toHex(tx.public_key, MLDSA87_PUBLIC_KEY_BYTES, 'public_key');
         const signature = toHex(tx.signature, MLDSA87_SIGNATURE_BYTES, 'signature');
         const txId = qsdm20TxId(qsdm20SigningDigest(tx));
@@ -1303,6 +1324,7 @@ if (typeof module !== 'undefined' && module.exports) {
     module.exports.sendTransferWithProvider = sendTransferWithProvider;
     module.exports.QSDM20_CONTRACT_ID = QSDM20_CONTRACT_ID;
     module.exports.QSDM20_MAX_UNITS = QSDM20_MAX_UNITS;
+    module.exports.QSDM20_MIN_FEE_DUST = QSDM20_MIN_FEE_DUST;
     module.exports.validateQSDM20Action = validateQSDM20Action;
     module.exports.qsdm20TokenId = qsdm20TokenId;
     module.exports.qsdm20SigningPreimage = qsdm20SigningPreimage;

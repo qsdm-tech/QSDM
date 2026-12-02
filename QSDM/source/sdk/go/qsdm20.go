@@ -14,7 +14,10 @@ package qsdm
 //  2. SignQSDM20 signs its SigningDigest with a TransferSigner.
 //  3. SubmitQSDM20 posts it to POST /api/v1/qsdm20/submit.
 //
-// SendQSDM20 runs all three. Nodes refuse token transactions until the
+// SendQSDM20 runs all three. Every token transaction pays a fee of at
+// least QSDM20MinFeeDust (100 dust, burned); PrepareQSDM20 and SendQSDM20
+// use it when the fee is 0, and the SDK refuses to sign or submit less.
+// Nodes refuse token transactions until the
 // network sets an activation height: GET /api/v1/status reports it as
 // consensus_auth.qsdm20_activation_height, and consensus_auth.qsdm20_active
 // says whether the next block takes them.
@@ -62,12 +65,31 @@ const (
 	// as the decimal string the fields use.
 	QSDM20MaxUnits = "115792089237316195423570985008687907853269984665640564039457584007913129639935"
 
+	// QSDM20MinFeeDust is the smallest fee_dust the network accepts for a
+	// token transaction (QSDM_20.md, "Fee"): 100 dust, 0.000001 CELL, the
+	// same floor a relayed CELL transfer pays. The fee is burned. Nodes
+	// refuse a lower fee, 0 included, with 422. It mirrors the node's
+	// consensus floor (chain.QSDM20MinFeeDust in the release builds).
+	QSDM20MinFeeDust uint64 = 100
+
 	qsdm20IDDomain = "qsdm/token/v1/id"
 	qsdm20TxDomain = "qsdm/token/v1/tx"
 )
 
 // ErrQSDM20Field is wrapped by every error ValidateQSDM20Action returns.
 var ErrQSDM20Field = errors.New("qsdm: invalid QSDM-20 action")
+
+// ErrQSDM20FeeTooLow is wrapped by the error for a fee under
+// QSDM20MinFeeDust, which nodes refuse.
+var ErrQSDM20FeeTooLow = errors.New("qsdm: QSDM-20 fee below the network minimum")
+
+func checkQSDM20Fee(feeDust uint64) error {
+	if feeDust < QSDM20MinFeeDust {
+		return fmt.Errorf("%w: fee_dust %d is under %d dust (0.000001 CELL, burned); nodes refuse it with 422",
+			ErrQSDM20FeeTooLow, feeDust, QSDM20MinFeeDust)
+	}
+	return nil
+}
 
 var qsdm20MaxUnits, _ = new(big.Int).SetString(QSDM20MaxUnits, 10)
 
@@ -340,7 +362,7 @@ type QSDM20Transaction struct {
 	// GET /api/v1/mining/account (PrepareQSDM20 reads it).
 	Nonce uint64 `json:"nonce"`
 	// FeeDust is the fee in dust (1 CELL = 100,000,000 dust), paid from the
-	// sender's CELL and burned. It may be 0.
+	// sender's CELL and burned. It must be at least QSDM20MinFeeDust (100).
 	FeeDust uint64       `json:"fee_dust"`
 	Payload QSDM20Action `json:"payload"`
 	// PublicKey and Signature are lowercase hex (ML-DSA-87).
@@ -369,13 +391,16 @@ func (t QSDM20Transaction) TokenID() string {
 func (t QSDM20Transaction) IsSigned() bool { return t.Signature != "" && t.PublicKey != "" }
 
 // SignQSDM20 signs tx with signer and returns the signed copy. tx.Sender
-// must be the signer's wallet address and tx.Payload must pass
-// ValidateQSDM20Action.
+// must be the signer's wallet address, tx.FeeDust at least
+// QSDM20MinFeeDust and tx.Payload must pass ValidateQSDM20Action.
 func SignQSDM20(ctx context.Context, tx QSDM20Transaction, signer TransferSigner) (QSDM20Transaction, error) {
 	if signer == nil {
 		return QSDM20Transaction{}, errors.New("qsdm: a TransferSigner is required")
 	}
 	if err := ValidateQSDM20Action(tx.Payload); err != nil {
+		return QSDM20Transaction{}, err
+	}
+	if err := checkQSDM20Fee(tx.FeeDust); err != nil {
 		return QSDM20Transaction{}, err
 	}
 	publicKey := signer.PublicKey()
@@ -424,14 +449,21 @@ func (c *Client) GetAccount(ctx context.Context, address string) (*AccountInfo, 
 }
 
 // PrepareQSDM20 returns an unsigned token transaction from sender at the
-// sender's current account nonce. The sender needs a CELL account (the fee,
-// even 0, is charged to it), so an address that never received CELL is
-// refused here rather than by the node.
+// sender's current account nonce. feeDust 0 means the network minimum,
+// QSDM20MinFeeDust (100 dust); a fee from 1 to 99 is refused. The fee is
+// burned. The sender needs a CELL account (the fee is charged to it), so an
+// address that never received CELL is refused here rather than by the node.
 func (c *Client) PrepareQSDM20(ctx context.Context, sender string, action QSDM20Action, feeDust uint64) (QSDM20Transaction, error) {
 	if !walletAddressPattern.MatchString(sender) {
 		return QSDM20Transaction{}, fmt.Errorf("qsdm: token transaction sender %q is not a 64-character lowercase hex wallet address", sender)
 	}
 	if err := ValidateQSDM20Action(action); err != nil {
+		return QSDM20Transaction{}, err
+	}
+	if feeDust == 0 {
+		feeDust = QSDM20MinFeeDust
+	}
+	if err := checkQSDM20Fee(feeDust); err != nil {
 		return QSDM20Transaction{}, err
 	}
 	account, err := c.GetAccount(ctx, sender)
@@ -465,6 +497,9 @@ func (c *Client) SubmitQSDM20(ctx context.Context, tx QSDM20Transaction) (*QSDM2
 	if !tx.IsSigned() {
 		return nil, errors.New("qsdm: the token transaction is not signed (SignQSDM20)")
 	}
+	if err := checkQSDM20Fee(tx.FeeDust); err != nil {
+		return nil, err
+	}
 	var response QSDM20SubmitResponse
 	if err := c.do(ctx, http.MethodPost, "/api/v1/qsdm20/submit", tx, &response); err != nil {
 		return nil, err
@@ -476,7 +511,7 @@ func (c *Client) SubmitQSDM20(ctx context.Context, tx QSDM20Transaction) (*QSDM2
 }
 
 // SendQSDM20 prepares, signs and submits a token transaction from the
-// signer's wallet.
+// signer's wallet. feeDust 0 means QSDM20MinFeeDust (100 dust, burned).
 func (c *Client) SendQSDM20(ctx context.Context, action QSDM20Action, feeDust uint64, signer TransferSigner) (*QSDM20SubmitResponse, error) {
 	if signer == nil {
 		return nil, errors.New("qsdm: a TransferSigner is required")

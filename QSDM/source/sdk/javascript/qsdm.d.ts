@@ -597,6 +597,7 @@ export interface QSDM20Balances {
 export interface SendQSDM20Request {
     sender: string;
     payload: QSDM20Action;
+    /** Fee in dust, burned. Default and minimum: QSDM20_MIN_FEE_DUST (100). */
     feeDust?: Uint64Like;
     /** Read from GET /api/v1/mining/account when omitted. */
     nonce?: Uint64Like;
@@ -612,6 +613,12 @@ export interface SendQSDM20Request {
 export const QSDM20_CONTRACT_ID: 'qsdm/token/v1';
 /** 2^256 - 1 as a decimal string, the largest amount any field may carry. */
 export const QSDM20_MAX_UNITS: string;
+/**
+ * 100: the smallest fee_dust (0.000001 CELL, burned) the network accepts for
+ * a token transaction. prepareQSDM20 and sendQSDM20 use it by default and
+ * throw a RangeError for less.
+ */
+export const QSDM20_MIN_FEE_DUST: 100;
 
 /**
  * Applies the QSDM-20 field rules and returns the action with only its own
@@ -720,6 +727,7 @@ export class QSDMClient {
     /**
      * Builds an unsigned QSDM-20 transaction, reading the sender's account
      * nonce unless `nonce` is given. The sender needs a CELL account.
+     * `feeDust` defaults to QSDM20_MIN_FEE_DUST (100); less throws a RangeError.
      */
     prepareQSDM20(request: {
         sender: string;

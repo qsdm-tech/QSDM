@@ -66,7 +66,9 @@ invalid. The fee is burned: it is taken from the sender's CELL account and credi
 charged only when the transaction applies; a refused transaction costs nothing.
 
 The fee is part of the signed digest (below), so it cannot be raised after signing: wallets, SDK
-callers and `qsdmcli` must sign with `fee_dust` set to 100 or more.
+callers and `qsdmcli` must sign with `fee_dust` set to 100 or more. `qsdmcli wallet sign-token-tx`,
+the Go SDK and `qsdm-sdk` 0.5.1 and newer use 100 when no fee is given and refuse to sign a lower
+one. `qsdm-sdk` 0.5.0 and older `qsdmcli` builds default to 0: pass the fee explicitly with them.
 
 ### Payload encoding
 
@@ -276,10 +278,19 @@ refuses them before it. Sign with `fee_dust` of at least 100 ([Fee](#fee)):
 - the Go SDK (`QSDM/source/sdk/go`): `SendQSDM20`, or `PrepareQSDM20`, `SignQSDM20` and
   `SubmitQSDM20` one at a time, with any ML-DSA-87 signer (`TransferSigner`), plus
   `GetQSDM20Tokens`, `GetQSDM20Token`, `GetQSDM20Holders` and `GetQSDM20Balances`;
-- the JavaScript SDK (`qsdm-sdk` 0.5.0): `sendQSDM20`, `prepareQSDM20`, `submitQSDM20` and the same
-  four reads;
+- the JavaScript SDK (`qsdm-sdk` 0.5.1 and newer; `QSDM20_MIN_FEE_DUST` is 100): `sendQSDM20`,
+  `prepareQSDM20`, `submitQSDM20` and the same four reads;
 - `qsdmcli`: `wallet sign-token-tx` signs with a local keystore and prints the submit body,
   `qsdm20 submit` posts it, and `qsdm20 tokens`, `token`, `holders`, `balances` and `token-id` read.
+
+Each of them defaults the fee to 100 dust (0.000001 CELL, burned) and refuses less. With `qsdmcli`:
+
+```sh
+qsdmcli wallet sign-token-tx --tx-file draft.json --auto-nonce --fee-dust 100 > signed.json
+qsdmcli qsdm20 submit --file signed.json
+```
+
+`--fee-dust` overrides a `fee_dust` in the file; with neither, the fee is 100.
 
 All three are checked against one set of test vectors,
 `QSDM/source/sdk/go/testdata/qsdm20_vectors.json`: token ids, signing encodings, digests and

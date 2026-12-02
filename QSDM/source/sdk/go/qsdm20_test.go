@@ -176,11 +176,23 @@ func TestSignQSDM20_Checks(t *testing.T) {
 	if _, err := SignQSDM20(context.Background(), bad, signer); !errors.Is(err, ErrQSDM20Field) {
 		t.Errorf("invalid action: %v", err)
 	}
+	for _, fee := range []uint64{0, 1, QSDM20MinFeeDust - 1} {
+		cheap := tx
+		cheap.FeeDust = fee
+		if _, err := SignQSDM20(context.Background(), cheap, signer); !errors.Is(err, ErrQSDM20FeeTooLow) {
+			t.Errorf("fee %d: %v", fee, err)
+		}
+	}
+	atFloor := tx
+	atFloor.FeeDust = QSDM20MinFeeDust
+	if _, err := SignQSDM20(context.Background(), atFloor, signer); err != nil {
+		t.Errorf("fee %d: %v", QSDM20MinFeeDust, err)
+	}
 	if _, err := SignQSDM20(context.Background(), tx, badSigner{pub: []byte{1}, sig: make([]byte, MLDSA87SignatureSize)}); err == nil {
 		t.Error("short public key accepted")
 	}
 	pub := bytes.Repeat([]byte{9}, MLDSA87PublicKeySize)
-	short := QSDM20Transaction{Sender: WalletAddress(pub), Payload: qsdm20TestTransfer()}
+	short := QSDM20Transaction{Sender: WalletAddress(pub), FeeDust: QSDM20MinFeeDust, Payload: qsdm20TestTransfer()}
 	if _, err := SignQSDM20(context.Background(), short, badSigner{pub: pub, sig: []byte{1}}); err == nil {
 		t.Error("short signature accepted")
 	}
@@ -244,6 +256,62 @@ func TestClient_SendQSDM20_RoundTrip(t *testing.T) {
 	}
 }
 
+func TestQSDM20MinFeeDust(t *testing.T) {
+	// QSDM_20.md, "Fee": 100 dust, 0.000001 CELL.
+	if QSDM20MinFeeDust != 100 {
+		t.Fatalf("QSDM20MinFeeDust = %d, want 100", QSDM20MinFeeDust)
+	}
+}
+
+func TestClient_PrepareQSDM20_Fee(t *testing.T) {
+	signer := newFakeSigner(6)
+	sender := WalletAddress(signer.PublicKey())
+	var submitted []uint64
+	srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			var body qsdm20SubmitBody
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("submit body: %v", err)
+			}
+			submitted = append(submitted, body.FeeDust)
+			digest := QSDM20SigningDigest(body.Sender, body.Nonce, body.FeeDust, body.Payload)
+			_ = json.NewEncoder(w).Encode(map[string]any{"tx_id": QSDM20TxID(digest), "status": "accepted"})
+			return
+		}
+		_, _ = w.Write([]byte(`{"address":"` + sender + `","balance":1,"nonce":2,"present":true}`))
+	})
+	defer srv.Close()
+	ctx := context.Background()
+	for _, tc := range []struct{ in, want uint64 }{{0, 100}, {100, 100}, {2500, 2500}} {
+		tx, err := c.PrepareQSDM20(ctx, sender, qsdm20TestTransfer(), tc.in)
+		if err != nil || tx.FeeDust != tc.want {
+			t.Errorf("PrepareQSDM20 fee %d: %+v %v, want fee_dust %d", tc.in, tx, err, tc.want)
+		}
+	}
+	for _, fee := range []uint64{1, 99} {
+		if _, err := c.PrepareQSDM20(ctx, sender, qsdm20TestTransfer(), fee); !errors.Is(err, ErrQSDM20FeeTooLow) {
+			t.Errorf("PrepareQSDM20 fee %d: %v", fee, err)
+		}
+		if _, err := c.SendQSDM20(ctx, qsdm20TestTransfer(), fee, signer); !errors.Is(err, ErrQSDM20FeeTooLow) {
+			t.Errorf("SendQSDM20 fee %d: %v", fee, err)
+		}
+	}
+	if _, err := c.SendQSDM20(ctx, qsdm20TestTransfer(), 0, signer); err != nil {
+		t.Fatal(err)
+	}
+	if len(submitted) != 1 || submitted[0] != QSDM20MinFeeDust {
+		t.Fatalf("submitted fees %v, want [100]", submitted)
+	}
+	// A transaction signed elsewhere with a fee under the floor is not sent.
+	cheap := QSDM20Transaction{Sender: sender, Nonce: 2, FeeDust: 0, Payload: qsdm20TestTransfer(), PublicKey: "ab", Signature: "cd"}
+	if _, err := c.SubmitQSDM20(ctx, cheap); !errors.Is(err, ErrQSDM20FeeTooLow) {
+		t.Errorf("SubmitQSDM20 fee 0: %v", err)
+	}
+	if len(submitted) != 1 {
+		t.Fatalf("a refused transaction was posted: %v", submitted)
+	}
+}
+
 func TestClient_PrepareQSDM20_Refusals(t *testing.T) {
 	srv, c := newTestServer(func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"address":"x","balance":0,"nonce":0,"present":false}`))
@@ -274,7 +342,7 @@ func TestClient_SubmitQSDM20_Refusals(t *testing.T) {
 		t.Errorf("unsigned: %v", err)
 	}
 	signer := newFakeSigner(3)
-	signed, err := SignQSDM20(ctx, QSDM20Transaction{Sender: WalletAddress(signer.PublicKey()), Payload: qsdm20TestTransfer()}, signer)
+	signed, err := SignQSDM20(ctx, QSDM20Transaction{Sender: WalletAddress(signer.PublicKey()), FeeDust: QSDM20MinFeeDust, Payload: qsdm20TestTransfer()}, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +359,7 @@ func TestClient_SubmitQSDM20_ChecksTheAnsweredID(t *testing.T) {
 	})
 	defer srv.Close()
 	signer := newFakeSigner(4)
-	signed, err := SignQSDM20(context.Background(), QSDM20Transaction{Sender: WalletAddress(signer.PublicKey()), Payload: qsdm20TestTransfer()}, signer)
+	signed, err := SignQSDM20(context.Background(), QSDM20Transaction{Sender: WalletAddress(signer.PublicKey()), FeeDust: QSDM20MinFeeDust, Payload: qsdm20TestTransfer()}, signer)
 	if err != nil {
 		t.Fatal(err)
 	}
