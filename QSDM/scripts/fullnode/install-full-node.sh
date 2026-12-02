@@ -688,9 +688,10 @@ def toml_value(raw, where):
     raise Bad(f"{where}: unexpected value {text!r}")
 
 
-def cmd_config(path):
+def cmd_config(path, expected_qsdm20=None):
     tables = {"snapshot_bootstrap": {}, "api": {}}
     seen, table = set(), None
+    qsdm20 = None
     for n, raw in enumerate(read_text(path, 1024 * 1024).split("\n"), 1):
         line = raw.strip()
         if not line or line.startswith("#"):
@@ -711,6 +712,12 @@ def cmd_config(path):
             continue
         if table is None and re.match(r'"?(snapshot_bootstrap|api)"?\s*[.=]', line):
             raise Bad(f"line {n}: {line!r} sets {line.split('.')[0].split('=')[0].strip()} outside its table")
+        if expected_qsdm20 is not None and table == "consensus":
+            m = KEY_VALUE.fullmatch(line)
+            if m and m.group(1) == "qsdm20_activation_height":
+                if qsdm20 is not None:
+                    raise Bad("qsdm20_activation_height appears twice in [consensus]")
+                qsdm20 = toml_value(m.group(2), f"line {n}")
         if table in tables:
             m = KEY_VALUE.fullmatch(line)
             if not m:
@@ -738,6 +745,11 @@ def cmd_config(path):
         raise Bad("[api] port is missing or is not a port number")
     if bind != "127.0.0.1":
         raise Bad(f"[api] bind_address is {bind!r}, not 127.0.0.1: the guide keeps the API on loopback")
+    if expected_qsdm20 is not None:
+        if type(qsdm20) is not int or qsdm20 != expected_qsdm20:
+            shown = "missing" if qsdm20 is None else repr(qsdm20)
+            raise Bad(f"QSDM-20 height in fullnode-core.toml is {shown}, but the release manifest requires {expected_qsdm20}")
+        print(f"qsdm20_height={qsdm20}")
     print(f"height={height}")
     print("hash=" + hex64(sb["checkpoint_block_hash"], "checkpoint_block_hash"))
     print("root=" + hex64(sb["checkpoint_state_root"], "checkpoint_state_root"))
@@ -1184,6 +1196,25 @@ def cmd_manifest(path):
         print(f"{key}=" + hex64(entry.get("sha256"), f"the SHA-256 of {name}"))
 
 
+def cmd_release_config(path, manifest):
+    data = read_json(manifest)
+    if not isinstance(data, dict) or data.get("format") != "qsdm-follower-release/v1":
+        raise Bad("the follower manifest is not in the format qsdm-follower-release/v1")
+    consensus = data.get("consensus", {})
+    if not isinstance(consensus, dict):
+        raise Bad("the follower manifest has an invalid consensus section")
+    if "qsdm20_activation_height" not in consensus:
+        cmd_config(path)
+        return
+    height = consensus["qsdm20_activation_height"]
+    if type(height) is not int or not 0 <= height < 2**64:
+        raise Bad("the follower manifest has an invalid QSDM-20 activation height")
+    env = data.get("consensus_env", {})
+    if not isinstance(env, dict) or env.get("QSDM_QSDM20_ACTIVATION_HEIGHT", str(height)) != str(height):
+        raise Bad("the follower manifest has conflicting QSDM-20 activation heights")
+    cmd_config(path, height)
+
+
 def read_sums(path):
     entries, seen = [], set()
     for n, line in enumerate(read_text(path, 1024 * 1024).split("\n"), 1):
@@ -1268,7 +1299,8 @@ def cmd_record(path):
 
 COMMANDS = {
     "website": (cmd_website, 1), "block": (cmd_block, 3), "tip": (cmd_tip, 1),
-    "config": (cmd_config, 1), "key": (cmd_key, 1), "manifest": (cmd_manifest, 1),
+    "config": (cmd_config, 1), "release-config": (cmd_release_config, 2),
+    "key": (cmd_key, 1), "manifest": (cmd_manifest, 1),
     "sums": (cmd_sums, 1), "snapshot-sums": (cmd_snapshot_sums, 2), "record": (cmd_record, 1),
     "page-schedule": (cmd_page_schedule, 2), "schedule-same": (cmd_schedule_same, 2),
     "schedule-apply": (cmd_schedule_apply, 3), "schedule-apply-at": (cmd_schedule_apply, 4),
@@ -1808,7 +1840,7 @@ same_checkpoint() {
 
 step_checkpoint() {
   local answer=$RUN_TMP/checkpoint-block.json line config key value
-  local a_height a_hash a_root a_producer c_height='' c_hash='' c_root='' c_producer='' c_port=''
+  local a_height a_hash a_root a_producer c_height='' c_hash='' c_root='' c_producer='' c_port='' c_token=''
   step 3 "Check the snapshot checkpoint three ways"
   api_json "$API_BASE/chain/blocks?from=$CP_HEIGHT&to=$CP_HEIGHT&limit=1" "$answer" ||
     stop "Could not read block $CP_HEIGHT from the public API ($API_BASE)." \
@@ -1816,7 +1848,7 @@ step_checkpoint() {
   line=$(py block "$answer" "$CP_HEIGHT" 1) ||
     stop "The public API's answer for block $CP_HEIGHT cannot be used: $(helper_error)" "Run the same command again later."
   read -r a_height a_hash a_root a_producer <<<"$line"
-  config=$(py config "$DL/fullnode-core.toml") ||
+  config=$(py release-config "$DL/fullnode-core.toml" "$BUNDLE/follower-manifest.json") ||
     stop "The release's fullnode-core.toml cannot be used: $(helper_error)" \
       "Do not use this download. Check the release name on qsdm.tech/fullnode.html."
   while IFS='=' read -r key value; do
@@ -1826,6 +1858,7 @@ step_checkpoint() {
       root) c_root=$value ;;
       producer) c_producer=$value ;;
       api_port) c_port=$value ;;
+      qsdm20_height) c_token=$value ;;
     esac
   done <<<"$config"
   say "  height, block hash, state root and producer:"
@@ -1837,6 +1870,9 @@ step_checkpoint() {
   same_checkpoint "state root" "$CP_ROOT" "$a_root" "$c_root"
   same_checkpoint producer "$CP_PRODUCER" "$a_producer" "$c_producer"
   ok "all three name the same height, block hash, state root and producer"
+  if [[ -n $c_token ]]; then
+    ok "the QSDM-20 activation height $c_token matches the release manifest"
+  fi
   LOCAL_API=http://127.0.0.1:$c_port/api/v1
   release_schedule
 }

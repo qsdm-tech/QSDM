@@ -327,7 +327,7 @@ func isPublicEndpoint(path string) bool {
 		// token transaction is authorized by the sender's ML-DSA signature
 		// in the body, verified before mempool admission.
 		"/api/v1/qsdm20/tokens",
-		"/api/v1/qsdm20/submit",
+		qsdm20SubmitPath,
 		// PULSE (pool settlement): the rule's parameters, a pool's escrow and
 		// a member lookup are public ledger data that miners and pools read
 		// without a session; a join, leave, settlement or reclaim is

@@ -92,7 +92,8 @@ func (policy followerWriteAdmission) middleware(next http.Handler) http.Handler 
 		allowed := !policy.readOnly || followerReadOnlyAllows(r.Method, r.URL.Path)
 		if policy.recoverySignedTransfers {
 			allowed = recoverySignedTransfersAllows(r) ||
-				(isPulseSubmitRequest(r) && pulseSubmitConfigured())
+				(isPulseSubmitRequest(r) && pulseSubmitConfigured()) ||
+				isQSDM20RecoverySubmit(r)
 		}
 		if allowed {
 			next.ServeHTTP(w, r)
@@ -190,4 +191,11 @@ func isPulseSubmitRequest(r *http.Request) bool {
 
 func pulseSubmitConfigured() bool {
 	return chain.PulseParamsSnapshot().ActivationHeight > 0
+}
+
+// The recovery producer admits signed token submissions once a height is
+// configured. The handler and mempool enforce the height and signature.
+func isQSDM20RecoverySubmit(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == qsdm20SubmitPath &&
+		isCanonicalRecoveryPath(r) && chain.QSDM20ActivationHeight() > 0
 }
