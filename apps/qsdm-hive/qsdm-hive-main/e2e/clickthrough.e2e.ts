@@ -17,7 +17,7 @@ import type { Page } from '@playwright/test';
 test.describe.configure({ mode: 'serial' });
 
 // A throwaway passphrase for a throwaway test wallet; not a secret.
-const PASSPHRASE = 'e2e-click-test-passphrase';
+const WALLET_PASSPHRASE_1 = 'e2e-click-test-passphrase';
 
 const SETTINGS_TABS: { label: string; route: string }[] = [
   { label: 'General', route: '/settings/general' },
@@ -149,8 +149,8 @@ test('new wallet: Settings > Wallet creates a CELL wallet', async () => {
   await page
     .getByRole('button', { name: 'Create New Wallet', exact: true })
     .click();
-  await page.locator('#qsdm-new-passphrase').fill(PASSPHRASE);
-  await page.locator('#qsdm-confirm-passphrase').fill(PASSPHRASE);
+  await page.locator('#qsdm-new-passphrase').fill(WALLET_PASSPHRASE_1);
+  await page.locator('#qsdm-confirm-passphrase').fill(WALLET_PASSPHRASE_1);
   await page
     .getByRole('button', { name: 'Create Wallet', exact: true })
     .click();
