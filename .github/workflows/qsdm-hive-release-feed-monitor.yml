@@ -44,6 +44,19 @@ jobs:
         with:
           python-version: "3.12"
 
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: QSDM/source/go.mod
+          cache-dependency-path: QSDM/source/go.sum
+
+      - name: Build the release signature verifier (qsdmcli)
+        working-directory: QSDM/source
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go build -trimpath -o "$RUNNER_TEMP/qsdmcli" ./cmd/qsdmcli
+          echo "QSDM_RELEASE_VERIFIER=$RUNNER_TEMP/qsdmcli" >> "$GITHUB_ENV"
+
       - name: Test feed verifier
         run: |
           python -m unittest \

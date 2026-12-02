@@ -207,4 +207,4 @@ It also reports `settlement_relay_id`. A task manager must publish that ID in ea
 
 ## Compatibility
 
-`coordinator`, `--coordinator`, and the coordinator service commands remain legacy aliases. A single `--token-file` also remains available for migration, but new deployments should use the Relay names and separate credentials.
+`coordinator`, `--coordinator`, and the coordinator service commands remain legacy aliases. A Relay needs two different token files: `--agent-token-file` (every worker holds it) and `--mother-token-file` (only QSDM Hive's Mother role holds it). A Relay given one shared `--token-file`, the same file twice, or two files with the same token refuses to start, because every worker would hold the Mother Hive credential. To migrate a Relay that used one `--token-file`, keep that file as the agent token and create a new Mother Hive token with `qsdm-edge-agent token --out mother-hive.token`.
