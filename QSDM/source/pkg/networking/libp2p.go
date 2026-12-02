@@ -15,6 +15,7 @@ import (
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
+	"github.com/libp2p/go-libp2p/p2p/transport/tcp"
 )
 
 // DefaultPubsubSignaturePolicy is the message-signature policy applied
@@ -188,6 +189,7 @@ func SetupLibP2PWithOptions(ctx context.Context, logger *logging.Logger, so Setu
 		return nil, lerr
 	}
 	opts = append(opts, libp2p.ListenAddrStrings(listenAddrs...))
+	opts = append(opts, hostTransportOptions()...)
 	if enableNAT {
 		opts = append(opts, libp2p.NATPortMap(), libp2p.EnableHolePunching())
 	}
@@ -297,6 +299,18 @@ func SetupLibP2PWithOptions(ctx context.Context, logger *logging.Logger, so Setu
 	logger.Info("LibP2P host created", "hostID", h.ID().String(), "p2p_limits", limits.String(),
 		"private_p2p", allow != nil, "allowed_peers", len(allow))
 	return net, nil
+}
+
+// hostTransportOptions pins the host to the TCP transport, the only one it
+// listens on (libp2pListenAddrs). Without a Transport option go-libp2p adds its
+// defaults (TCP, QUIC, WebSocket, WebTransport and WebRTC-direct), so the host
+// would still dial a QUIC, WebTransport or WebRTC-direct address a peer
+// advertised (identify, mDNS, gossipsub PX) and run that stack's handshake,
+// including pion/dtls for WebRTC-direct. Security (TLS,
+// Noise) and the muxer (yamux) stay the go-libp2p defaults, so TCP peers
+// negotiate exactly as before.
+func hostTransportOptions() []libp2p.Option {
+	return []libp2p.Option{libp2p.Transport(tcp.NewTCPTransport)}
 }
 
 func libp2pListenAddrs(port int, bindAddress string) ([]string, error) {
