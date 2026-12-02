@@ -273,7 +273,7 @@
     "process": "0.11.10",
     "react-refresh": "^0.14.0",
     "react-test-renderer": "^18.2.0",
-    "rimraf": "^4.1.2",
+    "rimraf": "^6.1.4",
     "sass": "^1.58.0",
     "sass-loader": "^13.2.0",
     "style-loader": "^3.3.1",
@@ -295,7 +295,9 @@
   "overrides": {
     "semver": "7.8.5",
     "uuid": "$uuid",
-    "basic-ftp": "^6.2.4"
+    "basic-ftp": "^6.2.4",
+    "websocket-driver": "^0.8.3",
+    "minimatch@>=7.4.0 <11.0.8": "^11.0.8"
   },
   "engines": {
     "node": ">=22.12.0",
