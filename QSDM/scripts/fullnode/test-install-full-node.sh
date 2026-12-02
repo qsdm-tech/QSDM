@@ -597,18 +597,18 @@ fake_sig() {
   printf '%s\n' "${want:0:9254}"
 }
 
-# make_bundle DIR QSDM_FILE [bad-signature]: qsdm-follower-RELEASE.tar.gz in DIR.
+# make_bundle DIR QSDM_FILE [bad-signature] [MANIFEST_FIELDS]: qsdm-follower-RELEASE.tar.gz in DIR.
 make_bundle() {
-  local out=$1 qsdm_file=$2 signature=${3:-good} build bundle name
+  local out=$1 qsdm_file=$2 signature=${3:-good} manifest_fields=${4:-} build bundle name
   build=$(mktemp -d "$T/build/bundle.XXXXXX")
   bundle=$build/qsdm-follower-$RELEASE
   mkdir -p "$bundle"
   cp -- "$qsdm_file" "$bundle/qsdm"
   chmod 0644 "$bundle/qsdm"
   cp -- "$T/fixtures/verify-follower-release.py" "$bundle/verify-follower-release.py"
-  printf '{"format": "qsdm-follower-release/v1", "release": "%s", "files": {"qsdm": {"sha256": "%s", "size": %s}, "verify-follower-release.py": {"sha256": "%s", "size": %s}}}\n' \
+  printf '{"format": "qsdm-follower-release/v1", "release": "%s", "files": {"qsdm": {"sha256": "%s", "size": %s}, "verify-follower-release.py": {"sha256": "%s", "size": %s}}%s}\n' \
     "$RELEASE" "$(sha_file "$bundle/qsdm")" "$(size_of "$bundle/qsdm")" \
-    "$(sha_file "$bundle/verify-follower-release.py")" "$(size_of "$bundle/verify-follower-release.py")" \
+    "$(sha_file "$bundle/verify-follower-release.py")" "$(size_of "$bundle/verify-follower-release.py")" "$manifest_fields" \
     >"$bundle/follower-manifest.json"
   if [[ $signature == bad-signature ]]; then
     fake_sig "$PK" "$bundle/qsdm" >"$bundle/follower-manifest.json.sig"
@@ -621,8 +621,12 @@ make_bundle() {
   tar -C "$build" -czf "$out/qsdm-follower-$RELEASE.tar.gz" "qsdm-follower-$RELEASE"
 }
 
-# make_config DIR [STATE_ROOT]: fullnode-core.toml in DIR, shaped like the release's.
+# make_config DIR [STATE_ROOT] [QSDM20_HEIGHT]: fullnode-core.toml, shaped like the release's.
 make_config() {
+  local token_line=''
+  if [[ -n ${3:-} ]]; then
+    token_line=$'\n'"qsdm20_activation_height = $3"
+  fi
   cat >"$1/fullnode-core.toml" <<EOF
 # Full node (HTTP sync) core.toml: a test fixture shaped like the release's fullnode-core.toml.
 # HTTP sync: core.env QSDM_CHAIN_SYNC_URLS=https://api.qsdm.tech/api/v1
@@ -644,7 +648,7 @@ sqlite_path = "/var/lib/qsdm-follower/qsdm.db"
 port = $PORT
 bind_address = "127.0.0.1"
 
-[consensus]
+[consensus]$token_line
 authorized_block_producers = ["$PRODUCER"]
 require_signed_votes = true
 
@@ -763,6 +767,18 @@ d=$(variant bad-archive)
 sed -i "1s/^[0-9a-f]\{64\}/$(sha not-the-archive)/" "$d/SNAPSHOT-SHA256SUMS"
 d=$(variant wrong-config)
 make_config "$d" "$(sha another-state-root)"
+d=$(variant qsdm20-scheduled)
+qsdm20_fields=', "consensus": {"qsdm20_activation_height": 1400000}, "consensus_env": {"QSDM_QSDM20_ACTIVATION_HEIGHT": "1400000"}'
+make_bundle "$d" "$T/fixtures/qsdm" good "$qsdm20_fields"
+make_config "$d" "$CP_ROOT" 1400000
+d=$(variant qsdm20-wrong-config)
+make_bundle "$d" "$T/fixtures/qsdm" good "$qsdm20_fields"
+make_config "$d" "$CP_ROOT" 0
+d=$(variant qsdm20-missing-config)
+make_bundle "$d" "$T/fixtures/qsdm" good "$qsdm20_fields"
+d=$(variant qsdm20-conflicting-manifest)
+make_bundle "$d" "$T/fixtures/qsdm" good "${qsdm20_fields/\"1400000\"/\"0\"}"
+make_config "$d" "$CP_ROOT" 1400000
 d=$(variant bad-signature)
 make_bundle "$d" "$T/fixtures/qsdm" bad-signature
 d=$(variant import-refused)
@@ -1134,6 +1150,31 @@ run config-differs "${LOCAL[@]}" "${ANCHORS[@]}"
 refused "The checkpoint state root does not match."
 expect "shows the configuration's value" says "  fullnode-core.toml:      $(sha another-state-root)"
 finish
+
+begin qsdm20-scheduled "a signed token-capable release installs its manifest's height"
+sandbox qsdm20-scheduled
+local_args qsdm20-scheduled
+run qsdm20-scheduled "${LOCAL[@]}" "${ANCHORS[@]}" --qsdmcli "$T/tools/qsdmcli"
+expect "exits 0" rc_is 0
+expect "verifies the release signature" says "ok: the signature verifies with key_id $KEY_ID"
+expect "matches the activation height" says "ok: the QSDM-20 activation height 1400000 matches the release manifest"
+expect "installs the checked height" grep -Fxq 'qsdm20_activation_height = 1400000' "$ROOT/etc/qsdm-follower/core.toml"
+finish
+
+for variant_name in qsdm20-wrong-config qsdm20-missing-config qsdm20-conflicting-manifest; do
+  begin "$variant_name" "refuses a manifest or config that would give the wrong activation height"
+  sandbox "$variant_name"
+  local_args "$variant_name"
+  run "$variant_name" "${LOCAL[@]}" "${ANCHORS[@]}" --qsdmcli "$T/tools/qsdmcli"
+  case $variant_name in
+    qsdm20-wrong-config) problem='QSDM-20 height in fullnode-core.toml is 0, but the release manifest requires 1400000' ;;
+    qsdm20-missing-config) problem='QSDM-20 height in fullnode-core.toml is missing, but the release manifest requires 1400000' ;;
+    qsdm20-conflicting-manifest) problem='the follower manifest has conflicting QSDM-20 activation heights' ;;
+  esac
+  refused "The release's fullnode-core.toml cannot be used: $problem"
+  expect "did not download the snapshot" not served "$SNAP_PARTS"
+  finish
+done
 
 begin bad-signature "the release signature does not verify"
 sandbox bad-signature

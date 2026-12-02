@@ -268,7 +268,7 @@ func (s *Server) registerRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/qsdm20/tokens", handlers.QSDM20TokensHandler)
 	mux.HandleFunc("/api/v1/qsdm20/tokens/", handlers.QSDM20TokenRouteHandler)
 	mux.HandleFunc("/api/v1/qsdm20/balances/", handlers.QSDM20BalancesHandler)
-	mux.HandleFunc("/api/v1/qsdm20/submit", handlers.QSDM20SubmitHandler)
+	mux.HandleFunc(qsdm20SubmitPath, handlers.QSDM20SubmitHandler)
 
 	// Authentication endpoints (public)
 	mux.HandleFunc("/api/v1/auth/login", handlers.Login)
