@@ -191,29 +191,51 @@ are credited in the review log but carry no reward.
 - **Source of rewards.** Rewards are paid by an ordinary signed transfer from
   the program's own wallet,
   [`4146b9a5cdb287c46c1ce67f6e377af7d5bc0c5f83cbef7403f0346b5433e301`](https://qsdm.tech/explorer.html?address=4146b9a5cdb287c46c1ce67f6e377af7d5bc0c5f83cbef7403f0346b5433e301)
-  (since 14 November 2026), which the owner funds from their own mined CELL;
-  every payout is public in the Explorer. The first reward, on 13 November 2026,
-  was paid from the owner's own wallet before this one existed. **No CELL is
-  ever minted** for the bounty; it does not change the supply, the emission
-  schedule or the 90,000,000 CELL cap, and it uses no treasury (there is none;
-  see [Genesis Policy v1.0](GENESIS_POLICY_v1.0.md)).
+  (since 14 November 2026); every payout is public in the Explorer. The first
+  reward, on 13 November 2026, was paid from the owner's own wallet before this
+  one existed. The wallet is filled in two ways:
+  - the owner refills it from their own mined CELL;
+  - from block 1,210,000 it is also the network's **Security fund**
+    ([Genesis Policy v1.2](GENESIS_POLICY_v1.2.md), clause 9; fund N3 in the
+    [Treasury policy](TREASURY_POLICY.md)). It receives 2 % of each mining
+    reward paid while it holds less than 100,000 CELL; at 100,000 CELL or more
+    that share goes to the miner.
+
+  **No CELL is ever minted** for the bounty. The Security share is part of the
+  scheduled block reward, never on top of it, so the bounty does not change the
+  supply, the emission schedule or the 90,000,000 CELL cap.
 - **Amount within a tier.** Set by the demonstrated impact on the live
   configuration, the quality of the report and proof of concept, and whether a
   fix is suggested.
 - **Pool.** The total set aside for the program is **50,000 CELL**. The
-  program wallet holds a working balance that the owner refills from mined CELL
-  within that total. If the pool runs out, the program pauses with notice on
-  this page; reports already accepted keep their award.
+  program wallet holds a working balance, refilled as described above; rewards
+  and prizes are paid within that total. If the pool runs out, the program
+  pauses with notice on this page; reports already accepted keep their award.
 - **Monthly prizes.** On top of the rewards above, the three hunters who
   received the most bounty CELL in a calendar month (UTC) get **1,000**,
   **500** and **250 CELL**. The prizes are paid on days 1 to 10 of the next
-  month from the program wallet, out of the same 50,000 CELL pool. Ties share
-  places: hunters with equal bounty CELL in the month share the places they
-  span. Prizes do not count toward the next month's ranking. The public
-  [bounty board](https://qsdm.tech/bounty.html) shows every payout and prize,
-  and each one is posted to the QSDM Discord. A hunter is named on the board
-  and in the post only with their consent; otherwise the wallet address is
-  shown. The first prizes, for November 2026, were paid on 1 December 2026.
+  month from the program wallet, out of the same 50,000 CELL pool. Prizes do
+  not count toward the next month's ranking. The first prizes, for November
+  2026, were paid on 1 December 2026.
+- **Ties.** Ties share places: hunters with equal bounty CELL in the month
+  share the places they span. Tied hunters split the prizes of the places they
+  span equally (owner decision, 3 December 2026). For example, a tie for
+  1st–2nd gives each hunter 750 CELL ((1,000 + 500) / 2), and a tie for
+  3rd–4th gives each hunter 125 CELL (250 / 2; 4th place has no prize).
+- **Bounty board.** The public [bounty board](https://qsdm.tech/bounty.html)
+  shows every payout and prize from the program wallet. Its data,
+  [`payouts.json`](https://qsdm.tech/bounty/payouts.json), is built from the
+  chain every 2 minutes, so a payout appears within minutes of the block that
+  carries it; nobody enters it by hand.
+- **Announcements.** A payout is posted to the QSDM Discord #announcements
+  channel only when its reason is known: a monthly prize, a report we recorded,
+  or a published security advisory on GitHub that credits the hunter. A
+  transfer without a known reason stays on the board and is posted once its
+  reason is added.
+- **Names and consent.** A hunter is named on the board and in the post, and
+  the post links their advisory, only with the hunter's consent. Otherwise the
+  board shows the wallet address, and the post says only "for a published
+  security advisory" with its severity, for example "(High)".
 - **Value.** CELL on the pilot network has no promised value, and the project
   does not sell or buy it. A reward is not an investment.
 - **Eligibility.** You must follow §2, be the first reporter (below), and not be
@@ -276,8 +298,9 @@ allowed, ask through the private channel first.
    explain why in writing; you may add evidence.
 3. We fix it, and you may check the fix before release.
 4. After the fix ships, the owner sends the reward as a signed CELL transfer
-   from the program wallet (§5) to the address you gave. The transaction ID is
-   recorded in the
+   from the program wallet (§5) to the address you gave. It appears on the
+   [bounty board](https://qsdm.tech/bounty.html) within minutes. The
+   transaction ID is recorded in the
    [review log](COMMUNITY_REVIEW.md#7-review-log) with your consent.
 5. The advisory is published on the disclosure date (§6), with credit.
 
