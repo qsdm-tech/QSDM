@@ -184,11 +184,36 @@ func HydrateOperatorKeys(keys *OperatorKeys, store OperatorKeyStore, found []Ope
 			rep.FromStore++
 		}
 	}
+	add, err := AddOperatorKeys(keys, storeIfClean(store, errs), found)
+	rep.Found, rep.New, rep.Persisted, rep.Total = add.Found, add.New, add.Persisted, add.Total
+	if err != nil {
+		errs = append(errs, err)
+	}
+	return rep, errors.Join(errs...)
+}
+
+// storeIfClean returns store, or nil once loading it failed (S14b then
+// writes nothing back, as before).
+func storeIfClean(store OperatorKeyStore, errs []error) OperatorKeyStore {
+	if len(errs) != 0 {
+		return nil
+	}
+	return store
+}
+
+// AddOperatorKeys is the second half of HydrateOperatorKeys, shared with the
+// runtime path (cmd/qsdm runs it at H8 over the keys of a sealed
+// block with a qsdm/enroll/v2 tx): it adds found to keys, then writes the
+// keys that were new to store (nil: none written). The report fills Found,
+// New, Persisted and Total. A store error is returned after keys is updated.
+func AddOperatorKeys(keys *OperatorKeys, store OperatorKeyStore, found []OperatorKey) (OperatorKeyReport, error) {
+	var rep OperatorKeyReport
+	var err error
 	rep.Found = len(found)
 	var fresh []OperatorKey
 	for _, k := range found {
-		added, err := keys.Add(k.Owner, k.PublicKey)
-		if err != nil {
+		added, aerr := keys.Add(k.Owner, k.PublicKey)
+		if aerr != nil {
 			continue // OperatorKeysFromBlocks only returns checked keys
 		}
 		if added {
@@ -196,15 +221,15 @@ func HydrateOperatorKeys(keys *OperatorKeys, store OperatorKeyStore, found []Ope
 			fresh = append(fresh, k)
 		}
 	}
-	if store != nil && len(fresh) != 0 && len(errs) == 0 {
-		n, err := store.PutOperatorKeys(fresh)
-		if err != nil {
-			errs = append(errs, fmt.Errorf("persist operator_keys: %w", err))
+	if store != nil && len(fresh) != 0 {
+		n, perr := store.PutOperatorKeys(fresh)
+		if perr != nil {
+			err = fmt.Errorf("persist operator_keys: %w", perr)
 		}
 		rep.Persisted = n
 	}
 	rep.Total = keys.Len()
-	return rep, errors.Join(errs...)
+	return rep, err
 }
 
 // VerifyOperatorSig verifies b.OperatorSig, the hex ML-DSA-87 signature over

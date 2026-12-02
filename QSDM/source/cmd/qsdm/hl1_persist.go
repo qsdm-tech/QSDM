@@ -331,11 +331,16 @@ type hl1PersistHook struct {
 	AppendReceipts func(path string, height uint64) (int, error) // H5; nil skips
 
 	LocalSeal *atomic.Bool // set by the block driver around ProduceBlock
-	// Families is the H8 (a) I7 policy; the zero value is the strict audit.
+	Canary    bool
+	Ledger    legacymining.Ledger // canary only
+	Guard     legacymining.Guard  // canary only
+
+	// Families is the H8 (a) I7 policy; the zero value is the
+	// strict HL1 audit.
 	Families legacymining.TxFamilyPolicy
-	Canary   bool
-	Ledger   legacymining.Ledger // canary only
-	Guard    legacymining.Guard  // canary only
+	// AfterAudit, when set (enrollment open), runs at H8 for each
+	// local seal after the I7 audit and before the canary ledger.
+	AfterAudit func(*chain.Block)
 
 	Durable    *hl1DurableTip
 	PublishPol func(*chain.Block) // H10
@@ -637,6 +642,9 @@ func (h *hl1PersistHook) h8(blk *chain.Block) {
 			if h.Canary && h.Guard != nil {
 				h.Guard.Freeze(fmt.Sprintf("%s:height=%d tx=%s contract=%q", legacymining.CauseTxFamily, blk.Height, v[0].TxID, v[0].ContractID))
 			}
+		}
+		if h.AfterAudit != nil {
+			h.AfterAudit(blk)
 		}
 	}
 	if !h.Canary {

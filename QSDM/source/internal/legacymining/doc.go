@@ -242,6 +242,28 @@
 //     run; hl1/tools/hl2-db-rollback.py undoes schema version 2 offline for
 //     a rollback to an HL1 binary (store_opkeys.go "Rollback").
 //
+// # Contract revision HL2: reopened enrollment
+//
+// Additive; nothing changes unless cmd/qsdm opens enrollment
+// (QSDM_HL2_ENROLLMENT_OPEN=1, default off):
+//   - TxFamilyPolicy and AuditTxFamiliesWith (ledger.go). AuditTxFamilies is
+//     unchanged (the strict policy). With TxFamilyPolicy.Enrollment, I7 also
+//     accepts signed enrollment txs (enrollment.SignedContractID,
+//     "qsdm/enroll/v2", enroll and unenroll); the unsigned v1 contract,
+//     streams and every other family still violate. LedgerConfig.Families
+//     carries the same policy into OnDurableBlock. The §4.3 fingerprint
+//     argument for the family is on TxFamilyPolicy.
+//   - AddOperatorKeys (opkeys.go): the add-and-persist half of
+//     HydrateOperatorKeys, which now calls it. cmd/qsdm runs it at H8 over
+//     the keys of a sealed block that carries an enrollment tx, so a new
+//     owner gets its operator key once its enrollment is durable (H7)
+//     without a restart; S14b still rebuilds the index from the whole chain
+//     at every boot.
+//   - Nothing else moves: I1-I6 never read enrollment state (v2 I6 is by
+//     row), so an unenroll between accept and seal pays its proofs and does
+//     not FREEZE; per-owner caps, the slot policy and require_operator_sig
+//     apply to a new owner exactly as to an existing one.
+//
 // ModePublic is accepted at S2 with a version 2 config that sets
 // require_operator_sig (CheckSupported).
 //
@@ -348,7 +370,8 @@
 //
 // # Persistence hook H8 (§4.4, cmd/qsdm)
 //
-//	(a) all modes, local seals: AuditTxFamilies; count
+//	(a) all modes, local seals: AuditTxFamilies (AuditTxFamiliesWith the
+//	    enrollment policy when it is open); count
 //	    hl1_unexpected_tx_family_total; canary: Guard.Freeze(CauseTxFamily)
 //	(b) canary: Ledger.OnDurableBlock(blk, local), then
 //	    Guard.ObserveSeal(blk.Height, local)

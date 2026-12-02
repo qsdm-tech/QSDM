@@ -15,6 +15,23 @@ const recoverySignedTransfersEnv = "QSDM_RECOVERY_SIGNED_TRANSFERS_ENABLED"
 const recoverySignedTransferPath = "/api/v1/wallet/submit-signed"
 const miningCanarySubmitPath = "/api/v1/mining/submit"
 
+// recoveryTaskActionsEnv opts the signed-transfers-only recovery policy into
+// one more exact write route: the signed task-action submit. It is off by
+// default and only valid together with QSDM_RECOVERY_SIGNED_TRANSFERS_ENABLED.
+// Stream actions and every other write stay closed.
+const recoveryTaskActionsEnv = "QSDM_RECOVERY_TASK_ACTIONS_ENABLED"
+const recoveryTaskActionPath = "/api/v1/tasks/actions/submit-signed"
+
+// HL2EnrollmentOpenEnv opts the recovery policy into the exact
+// canonical POST /api/v1/mining/enroll and POST /api/v1/mining/unenroll. It
+// is off by default and only valid together with
+// QSDM_RECOVERY_SIGNED_TRANSFERS_ENABLED=1. cmd/qsdm reads the same value
+// (HL2EnrollmentOpen) to install the producer's enrollment submitter and
+// the I7 enrollment policy.
+const HL2EnrollmentOpenEnv = "QSDM_HL2_ENROLLMENT_OPEN"
+const hl2EnrollPath = "/api/v1/mining/enroll"
+const hl2UnenrollPath = "/api/v1/mining/unenroll"
+
 // miningCanaryAdmission holds the predicate installed by
 // SetMiningCanaryAdmission; nil means closed.
 var miningCanaryAdmission atomic.Pointer[func() bool]
@@ -45,17 +62,39 @@ func miningCanaryAdmissionOpen() bool {
 type followerWriteAdmission struct {
 	readOnly                bool
 	recoverySignedTransfers bool
+	// recoveryTaskActions admits the exact canonical
+	// POST /api/v1/tasks/actions/submit-signed under the recovery policy.
+	recoveryTaskActions bool
+	// hl2Enrollment admits the exact canonical POST /api/v1/mining/enroll
+	// and /unenroll under the recovery policy.
+	hl2Enrollment bool
 }
 
 func loadFollowerWriteAdmission() (followerWriteAdmission, error) {
 	policy := followerWriteAdmission{
 		readOnly: envcompat.Truthy("QSDM_API_READ_ONLY", "QSDM_API_READ_ONLY"),
 	}
+	taskActions, err := explicitBoolEnv(recoveryTaskActionsEnv)
+	if err != nil {
+		return followerWriteAdmission{}, err
+	}
+	enrollOpen, err := explicitBoolEnv(HL2EnrollmentOpenEnv)
+	if err != nil {
+		return followerWriteAdmission{}, err
+	}
 	switch strings.ToLower(envcompat.Lookup(recoverySignedTransfersEnv, recoverySignedTransfersEnv)) {
 	case "", "0", "false":
+		if taskActions {
+			return followerWriteAdmission{}, fmt.Errorf("%s requires %s=1", recoveryTaskActionsEnv, recoverySignedTransfersEnv)
+		}
+		if enrollOpen {
+			return followerWriteAdmission{}, fmt.Errorf("%s requires %s=1", HL2EnrollmentOpenEnv, recoverySignedTransfersEnv)
+		}
 		return policy, nil
 	case "1", "true":
 		policy.recoverySignedTransfers = true
+		policy.recoveryTaskActions = taskActions
+		policy.hl2Enrollment = enrollOpen
 	default:
 		return followerWriteAdmission{}, fmt.Errorf("%s must be 1, true, 0, or false", recoverySignedTransfersEnv)
 	}
@@ -68,12 +107,36 @@ func loadFollowerWriteAdmission() (followerWriteAdmission, error) {
 	return policy, nil
 }
 
+// explicitBoolEnv accepts exactly 1/true/0/false (or unset), like the
+// recovery switch itself.
+func explicitBoolEnv(name string) (bool, error) {
+	switch strings.ToLower(envcompat.Lookup(name, name)) {
+	case "", "0", "false":
+		return false, nil
+	case "1", "true":
+		return true, nil
+	default:
+		return false, fmt.Errorf("%s must be 1, true, 0, or false", name)
+	}
+}
+
 // ValidateRecoverySignedTransfersEnvironment is called before node state or
 // listeners are initialized. A follower, or an unrestricted API, must not
 // accidentally advertise the restricted producer recovery mode.
 func ValidateRecoverySignedTransfersEnvironment() error {
 	_, err := loadFollowerWriteAdmission()
 	return err
+}
+
+// HL2EnrollmentOpen reports whether the recovery policy admits the
+// enrollment routes (QSDM_HL2_ENROLLMENT_OPEN=1 with the recovery policy).
+// It fails exactly when ValidateRecoverySignedTransfersEnvironment does.
+func HL2EnrollmentOpen() (bool, error) {
+	policy, err := loadFollowerWriteAdmission()
+	if err != nil {
+		return false, err
+	}
+	return policy.hl2Enrollment, nil
 }
 
 // FollowerReadOnlyMiddleware prevents a synchronized network follower from
@@ -92,7 +155,16 @@ func (policy followerWriteAdmission) middleware(next http.Handler) http.Handler 
 		allowed := !policy.readOnly || followerReadOnlyAllows(r.Method, r.URL.Path)
 		if policy.recoverySignedTransfers {
 			allowed = recoverySignedTransfersAllows(r) ||
+				(policy.recoveryTaskActions && isRecoveryTaskActionRequest(r)) ||
 				(isPulseSubmitRequest(r) && pulseSubmitConfigured())
+			if policy.hl2Enrollment {
+				if route := hl2EnrollmentRoute(r); route >= 0 {
+					rec := &hl2StatusRecorder{ResponseWriter: w, code: http.StatusOK}
+					next.ServeHTTP(rec, r)
+					hl2RecordEnrollmentHTTP(route, rec.code)
+					return
+				}
+			}
 		}
 		if allowed {
 			next.ServeHTTP(w, r)
@@ -145,6 +217,33 @@ func isRecoverySignedTransferRequest(r *http.Request) bool {
 	return r.Method == http.MethodPost && r.URL.Path == recoverySignedTransferPath &&
 		(r.URL.RawPath == "" || r.URL.RawPath == recoverySignedTransferPath) &&
 		r.URL.EscapedPath() == recoverySignedTransferPath
+}
+
+// isRecoveryTaskActionRequest applies the checks of
+// isRecoverySignedTransferRequest to the signed task-action submit route. It
+// matches only the exact canonical path: no prefix, trailing slash, query-free
+// alias, or percent-encoded variant, and only POST. The stream action route
+// is a different path and stays closed.
+func isRecoveryTaskActionRequest(r *http.Request) bool {
+	return r.Method == http.MethodPost && r.URL.Path == recoveryTaskActionPath &&
+		(r.URL.RawPath == "" || r.URL.RawPath == recoveryTaskActionPath) &&
+		r.URL.EscapedPath() == recoveryTaskActionPath
+}
+
+// hl2EnrollmentRoute returns 0 for the exact canonical POST
+// /api/v1/mining/enroll, 1 for /unenroll, and -1 for anything else (any
+// other method, a prefix, trailing slash, percent-encoded or dot-segment
+// alias), with the checks of isRecoverySignedTransferRequest.
+func hl2EnrollmentRoute(r *http.Request) int {
+	if r.Method != http.MethodPost {
+		return -1
+	}
+	for i, p := range [...]string{hl2EnrollPath, hl2UnenrollPath} {
+		if r.URL.Path == p && (r.URL.RawPath == "" || r.URL.RawPath == p) && r.URL.EscapedPath() == p {
+			return i
+		}
+	}
+	return -1
 }
 
 // isMiningCanarySubmitRequest applies the checks of

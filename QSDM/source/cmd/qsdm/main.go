@@ -804,6 +804,19 @@ func main() {
 	if err := api.ValidateRecoverySignedTransfersEnvironment(); err != nil {
 		log.Fatalf("API recovery admission: %v", err)
 	}
+	// QSDM_HL2_ENROLLMENT_OPEN (default off) opens the signed enroll and
+	// unenroll routes under the recovery policy on the producer
+	// (hl2_enrollment.go). Off, nothing below changes.
+	hl2EnrollOpen, err := api.HL2EnrollmentOpen()
+	if err != nil {
+		log.Fatalf("API recovery admission: %v", err)
+	}
+	hl2EnrollPerMin := 0
+	if hl2EnrollOpen {
+		if hl2EnrollPerMin, err = hl2EnrollmentRate(os.Getenv); err != nil {
+			log.Fatalf("HL2 enrollment: %v", err)
+		}
+	}
 
 	// Early console output to verify the application starts
 	// Use os.Stdout directly and flush to ensure output appears immediately
@@ -2887,6 +2900,14 @@ func main() {
 		hl1Hook.Ledger = hl1Mining.ledger
 		hl1Hook.Guard = hl1Mining.guard
 	}
+	// With enrollment open, after the I7 audit each local durable block's
+	// enrollment txs are counted and new owners' operator keys indexed
+	// (hl2EnrollmentRuntime.afterH8).
+	var hl2Enroll *hl2EnrollmentRuntime
+	if hl2EnrollOpen {
+		hl2Enroll = &hl2EnrollmentRuntime{parts: hl1Mining, stats: &hl2EnrollStats}
+		hl1Hook.AfterAudit = hl2Enroll.afterH8
+	}
 	adminProducer.OnSealedBlock = hl1Hook.OnSealedBlock
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("hl1", hl1MetricsCollector(hl1Durable))
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("poe", poeMetricsCollector(adminProducer))
@@ -3100,6 +3121,15 @@ func main() {
 	// HL2 WP-C "S14b": a version 2 config indexes the owners' operator keys
 	// from the restored chain and operator_keys before admission can open.
 	hl2HydrateOperatorKeys(hl1Mining, hl1RestoredBlocks, hl1Reconciled.StoreOpen)
+	// With enrollment open the producer admits signed enroll/unenroll txs
+	// through the rate-limited EnrollmentSubmitter instead of the raw pool,
+	// and exports the hl2_enrollment_* metrics. Off: v2wiring's pool stays
+	// installed (the routes are closed by the recovery policy anyway).
+	if hl2EnrollOpen {
+		hl2Enroll.storeOpen.Store(hl1Reconciled.StoreOpen)
+		hl2InstallEnrollmentSubmitter(adminProducer, hl2EnrollPerMin, localBlockProduction)
+		monitoring.GlobalScrapePrometheusExporter().RegisterCollector("hl2_enrollment", hl2EnrollmentMetricsCollector(&hl2EnrollStats, hl2EnrollPerMin))
+	}
 	// HL2 WP-H: the v2 guard, owner-epoch and operator-key metrics. A v1
 	// config registers nothing, so an HL1 boot exports the HL1 set only.
 	if hl2IsV2(hl1Mining) {
