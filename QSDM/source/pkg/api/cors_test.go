@@ -247,6 +247,59 @@ func TestCORS_PublicPathWritesStayDenied(t *testing.T) {
 	}
 }
 
+func TestCORS_QSDM20SubmitOrigin(t *testing.T) {
+	const blackbeardOrigin = "https://blackbeard.finance"
+	t.Setenv("QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS", " HTTPS://BLACKBEARD.FINANCE , *, null ")
+	t.Setenv("QSDM_CORS_ALLOWED_ORIGINS", "https://qsdm.tech")
+	t.Setenv("QSDM_CORS_ALLOW_CREDENTIALS", "true")
+	h := CORSMiddleware(LoadCORSConfigFromEnv(getEnvForCORS))(corsTestHandler())
+
+	for _, tc := range []struct {
+		name, method, path, origin, preflight string
+		status                                int
+	}{
+		{"signed POST", http.MethodPost, qsdm20SubmitPath, blackbeardOrigin, "", http.StatusOK},
+		{"POST preflight", http.MethodOptions, qsdm20SubmitPath, blackbeardOrigin, http.MethodPost, http.StatusNoContent},
+		{"GET preflight", http.MethodOptions, qsdm20SubmitPath, blackbeardOrigin, http.MethodGet, http.StatusForbidden},
+		{"wallet POST", http.MethodPost, "/api/v1/wallet/submit-signed", blackbeardOrigin, "", http.StatusForbidden},
+		{"encoded path", http.MethodPost, "/api/v1/qsdm20/%73ubmit", blackbeardOrigin, "", http.StatusForbidden},
+		{"other origin", http.MethodPost, qsdm20SubmitPath, "https://blackbeard.finance.example", "", http.StatusForbidden},
+		{"opaque origin", http.MethodPost, qsdm20SubmitPath, "null", "", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Origin", tc.origin)
+			if tc.preflight != "" {
+				req.Header.Set("Access-Control-Request-Method", tc.preflight)
+				req.Header.Set("Access-Control-Request-Headers", "content-type")
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			if w.Code != tc.status {
+				t.Fatalf("status %d, want %d", w.Code, tc.status)
+			}
+			wantOrigin := blackbeardOrigin
+			if tc.status == http.StatusForbidden {
+				wantOrigin = ""
+			}
+			if got := w.Header().Get("Access-Control-Allow-Origin"); got != wantOrigin {
+				t.Errorf("allow origin %q, want %q", got, wantOrigin)
+			}
+			if got := w.Header().Get("Access-Control-Allow-Credentials"); got != "" {
+				t.Errorf("allow credentials %q, want empty", got)
+			}
+			if tc.status == http.StatusNoContent {
+				if got := w.Header().Get("Access-Control-Allow-Methods"); got != http.MethodPost {
+					t.Errorf("allow methods %q, want POST", got)
+				}
+				if got := w.Header().Get("Access-Control-Allow-Headers"); got != "Content-Type" {
+					t.Errorf("allow headers %q, want Content-Type", got)
+				}
+			}
+		})
+	}
+}
+
 func TestCORS_PublicReadPathMatching(t *testing.T) {
 	for path, want := range map[string]bool{
 		"/api/v1/status":                 true,

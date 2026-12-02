@@ -255,13 +255,23 @@ and its CORS preflight, with the `Content-Type` header and without credentials, 
 should omit credentials; any other origin gets 403. Servers, `qsdmcli` and the SDKs send no
 `Origin` header and are not affected. The sender's wallet signature authorizes the transaction.
 
+Submit a transaction to the block producer's API. A producer with an activation height accepts signed
+submissions once the next block can include tokens. A read-only follower serves the token and receipt
+reads.
+
+On the public network, `api.qsdm.tech`, `node.qsdm.tech` and `qsdm.tech` serve
+`POST /api/v1/qsdm20/submit` from the producer, and its browser allowlist is `https://blackbeard.finance`
+alone: a preflight from that origin gets `Access-Control-Allow-Origin: https://blackbeard.finance`, and
+any other origin gets 403. Until block 1,400,000 the route refuses every token transaction (422, "not
+active"), with nothing charged.
+
 The full request and response shapes are in `openapi.yaml`.
 
 ## Wallets and tools
 
 Three tools build, sign and submit token transactions. Reads work against any node that serves
-token state; submissions are refused until the activation height. Sign with `fee_dust` of at least
-100 ([Fee](#fee)):
+token state; the producer accepts submissions once the next block reaches the activation height and
+refuses them before it. Sign with `fee_dust` of at least 100 ([Fee](#fee)):
 
 - the Go SDK (`QSDM/source/sdk/go`): `SendQSDM20`, or `PrepareQSDM20`, `SignQSDM20` and
   `SubmitQSDM20` one at a time, with any ML-DSA-87 signer (`TransferSigner`), plus
@@ -275,7 +285,8 @@ All three are checked against one set of test vectors,
 `QSDM/source/sdk/go/testdata/qsdm20_vectors.json`: token ids, signing encodings, digests and
 transaction ids, and payloads a node refuses. A node test computes every value in that file with
 the node's own code and fails if the file differs, so a client that matches the vectors signs what
-nodes verify. QSDM Hive and the browser wallet do not sign token transactions yet.
+nodes verify. QSDM Hive for Windows (1.4.27 and newer) bundles `qsdmcli` for local token signing. Use
+`wallet sign-token-tx` to sign a draft from a browser app, then import the signed JSON for review.
 
 ## Not in version 1
 
