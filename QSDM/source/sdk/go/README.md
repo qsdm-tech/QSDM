@@ -176,6 +176,12 @@ the action's fields. Nodes refuse token transactions until the network sets
 an activation height; `consensus_auth.qsdm20_active` in `GET /api/v1/status`
 says when they are on.
 
+Every token transaction pays a fee of at least `QSDM20MinFeeDust` (100 dust,
+0.000001 CELL), which is burned. A fee of 0 in `PrepareQSDM20` or
+`SendQSDM20` means that minimum; a fee from 1 to 99 is refused with
+`ErrQSDM20FeeTooLow`, and so is a `QSDM20Transaction` under 100 passed to
+`SignQSDM20` or `SubmitQSDM20`, because nodes refuse it (422).
+
 ```go
 create := qsdm.QSDM20Action{
 	Action:        qsdm.QSDM20ActionCreate,
@@ -186,7 +192,7 @@ create := qsdm.QSDM20Action{
 	InitialSupply: "100000000000000",  // 1 million of them to the creator
 	Mint:          qsdm.QSDM20MintIssuer,
 }
-out, err := client.SendQSDM20(ctx, create, 0 /* fee in dust */, signer)
+out, err := client.SendQSDM20(ctx, create, qsdm.QSDM20MinFeeDust /* fee in dust, burned */, signer)
 if err != nil {
 	return err
 }
@@ -198,7 +204,7 @@ send := qsdm.QSDM20Action{
 	To:     "1111111111111111111111111111111111111111111111111111111111111111",
 	Amount: "150000000", // 1.5 tokens
 }
-_, err = client.SendQSDM20(ctx, send, 0, signer)
+_, err = client.SendQSDM20(ctx, send, 0 /* 0 = QSDM20MinFeeDust */, signer)
 ```
 
 | Step | Function | Route |

@@ -232,20 +232,67 @@ test('submitQSDM20 writes 64-bit nonces exactly and checks the answered id', asy
     try {
         const client = new qsdm.QSDMClient(baseURL);
         const unsigned = await client.prepareQSDM20({
-            sender: key.address, nonce: '18446744073709551615', feeDust: BigInt(7),
+            sender: key.address, nonce: '18446744073709551615', feeDust: BigInt(700),
             payload: { action: 'renounce', token: TOKEN },
         });
-        assert.deepEqual(unsigned, { sender: key.address, nonce: '18446744073709551615', fee_dust: '7', payload: { action: 'renounce', token: TOKEN } });
+        assert.deepEqual(unsigned, { sender: key.address, nonce: '18446744073709551615', fee_dust: '700', payload: { action: 'renounce', token: TOKEN } });
         const digest = qsdm.qsdm20SigningDigest(unsigned);
         const signed = { ...unsigned, public_key: hex(key.publicKey), signature: key.sign(digest) };
         answer = { tx_id: qsdm.qsdm20TxId(digest), status: 'accepted' };
         const response = await client.submitQSDM20(signed);
         assert.equal(response.tx_id, qsdm.qsdm20TxId(digest));
-        assert.match(rawBody, /"nonce":18446744073709551615,"fee_dust":7,/);
+        assert.match(rawBody, /"nonce":18446744073709551615,"fee_dust":700,/);
 
         answer = { tx_id: 'qsdm20-00', status: 'accepted' };
         await assert.rejects(client.submitQSDM20(signed), /answered tx_id/);
         await assert.rejects(client.submitQSDM20(unsigned), /not signed/);
+    } finally {
+        await stopServer(srv);
+    }
+});
+
+test('the fee defaults to the 100-dust network minimum and nothing lower is signed or sent', async () => {
+    assert.equal(qsdm.QSDM20_MIN_FEE_DUST, 100);
+    const key = fakeKey(9);
+    const posted = [];
+    const { srv, baseURL } = await startServer(async (req, res) => {
+        if (req.method === 'GET') {
+            res.writeHead(200, { 'Content-Type': 'application/json' });
+            res.end(JSON.stringify({ address: key.address, balance: 1, nonce: 4, present: true }));
+            return;
+        }
+        const body = JSON.parse(await readBody(req));
+        posted.push(body.fee_dust);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ tx_id: qsdm.qsdm20TxId(qsdm.qsdm20SigningDigest(body)), status: 'accepted' }));
+    });
+    try {
+        const client = new qsdm.QSDMClient(baseURL);
+        const payload = { action: 'transfer', token: TOKEN, to: PAYEE, amount: '1' };
+        const sign = (digest) => ({ signature: key.sign(digest), public_key: key.publicKey });
+
+        assert.equal((await client.prepareQSDM20({ sender: key.address, payload })).fee_dust, '100');
+        assert.equal((await client.prepareQSDM20({ sender: key.address, payload, feeDust: null })).fee_dust, '100');
+        assert.equal((await client.prepareQSDM20({ sender: key.address, payload, feeDust: '100' })).fee_dust, '100');
+        assert.equal((await client.prepareQSDM20({ sender: key.address, payload, feeDust: 2500 })).fee_dust, '2500');
+        for (const feeDust of [0, 1, 99, '0', BigInt(99)]) {
+            await assert.rejects(client.prepareQSDM20({ sender: key.address, payload, feeDust }),
+                (err) => err instanceof RangeError && /below the network minimum of 100 dust/.test(err.message));
+            await assert.rejects(client.sendQSDM20({ sender: key.address, payload, feeDust, signQSDM20: sign }), RangeError);
+        }
+        await assert.rejects(client.prepareQSDM20({ sender: key.address, payload, feeDust: -1 }), TypeError);
+
+        await client.sendQSDM20({ sender: key.address, payload, signQSDM20: sign });
+        assert.deepEqual(posted, [100]);
+
+        // A transaction signed elsewhere with a lower fee is refused before it is sent.
+        for (const fee of [{ fee_dust: '0' }, { feeDust: 50 }, {}]) {
+            const unsigned = { sender: key.address, nonce: '4', ...fee, payload };
+            const signed = { ...unsigned, ...sign(qsdm.qsdm20SigningDigest(unsigned)) };
+            signed.public_key = hex(signed.public_key);
+            await assert.rejects(client.submitQSDM20(signed), RangeError);
+        }
+        assert.deepEqual(posted, [100]);
     } finally {
         await stopServer(srv);
     }

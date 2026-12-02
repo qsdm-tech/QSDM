@@ -105,7 +105,7 @@ func TestWalletSignTokenTxIsWhatANodeVerifies(t *testing.T) {
 	// A bare action with the nonce and fee as flags.
 	transfer := `{"action":"transfer","token":"` + strings.Repeat("cd", 32) + `","to":"` + strings.Repeat("ef", 32) + `","amount":"1000"}`
 	stdout, _, err = runCLIWithIO(t, transfer, func() error {
-		return c.walletSignTokenTx([]string{"--in", keystorePath, "--passphrase-file", passphrasePath, "--nonce", "7", "--fee-dust", "0"})
+		return c.walletSignTokenTx([]string{"--in", keystorePath, "--passphrase-file", passphrasePath, "--nonce", "7", "--fee-dust", "100"})
 	})
 	if err != nil {
 		t.Fatalf("sign-token-tx transfer: %v", err)
@@ -114,7 +114,7 @@ func TestWalletSignTokenTxIsWhatANodeVerifies(t *testing.T) {
 	if _, err := chain.VerifyQSDM20Tx(tx); err != nil {
 		t.Fatalf("the node refuses the signed transfer: %v", err)
 	}
-	if body.Nonce != 7 || body.Payload.Amount != "1000" {
+	if body.Nonce != 7 || body.FeeDust != 100 || body.Payload.Amount != "1000" {
 		t.Fatalf("signed %+v", body)
 	}
 
@@ -124,6 +124,57 @@ func TestWalletSignTokenTxIsWhatANodeVerifies(t *testing.T) {
 	tx, _ = nodeTxFromSubmitBody(t, string(tampered))
 	if _, err := chain.VerifyQSDM20Tx(tx); !errors.Is(err, chain.ErrQSDM20Signature) {
 		t.Fatalf("tampered transfer: %v", err)
+	}
+}
+
+// The network refuses a token transaction with a fee under 100 dust
+// (QSDM_20.md, "Fee"); 100 dust is 0.000001 CELL, the relayed CELL
+// transfer floor.
+func TestQSDM20MinFeeDustIsTheNetworkFloor(t *testing.T) {
+	if qsdm20MinFeeDust != 100 {
+		t.Fatalf("qsdm20MinFeeDust = %d, want 100 (QSDM_20.md, \"Fee\")", qsdm20MinFeeDust)
+	}
+	fee, err := chain.QSDM20FeeCell(qsdm20MinFeeDust)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := chain.DefaultGossipValidationConfig().MinFee; fee != want {
+		t.Fatalf("100 dust = %v CELL, the CELL transfer floor is %v", fee, want)
+	}
+}
+
+// With no fee in the file or on the command line, sign-token-tx signs the
+// network minimum; a file's fee_dust or --fee-dust (which wins) may raise it.
+func TestWalletSignTokenTxFeeDefaultsToTheNetworkMinimum(t *testing.T) {
+	keystorePath, passphrasePath, _ := qsdm20TestKeystore(t)
+	c := &CLI{}
+	transfer := `{"action":"transfer","token":"` + strings.Repeat("cd", 32) + `","to":"` + strings.Repeat("ef", 32) + `","amount":"1"}`
+	cases := []struct {
+		name, input string
+		args        []string
+		want        uint64
+	}{
+		{"bare action", transfer, nil, 100},
+		{"wrapper without fee", `{"payload":` + transfer + `}`, nil, 100},
+		{"file fee", `{"fee_dust":250,"payload":` + transfer + `}`, nil, 250},
+		{"flag fee", transfer, []string{"--fee-dust", "100"}, 100},
+		{"flag over file", `{"fee_dust":250,"payload":` + transfer + `}`, []string{"--fee-dust", "1000000"}, 1000000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			args := append([]string{"--in", keystorePath, "--passphrase-file", passphrasePath, "--nonce", "3"}, tc.args...)
+			stdout, stderr, err := runCLIWithIO(t, tc.input, func() error { return c.walletSignTokenTx(args) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			tx, body := nodeTxFromSubmitBody(t, stdout)
+			if _, err := chain.VerifyQSDM20Tx(tx); err != nil {
+				t.Fatalf("the node refuses it: %v", err)
+			}
+			if body.FeeDust != tc.want || !strings.Contains(stderr, fmt.Sprintf("fee_dust=%d", tc.want)) {
+				t.Fatalf("fee_dust = %d (stderr %q), want %d", body.FeeDust, stderr, tc.want)
+			}
+		})
 	}
 }
 
@@ -179,6 +230,12 @@ func TestWalletSignTokenTxRefusals(t *testing.T) {
 		{"unknown field", strings.Replace(transfer, `"amount":"1"`, `"amount":"1","memo":"x"`, 1), []string{"--nonce", "1"}, "unknown field"},
 		{"unknown wrapper field", `{"nonce":1,"memo":"x","payload":` + transfer + `}`, nil, "unknown field"},
 		{"empty", "  ", []string{"--nonce", "1"}, "refusing to sign nothing"},
+		{"zero fee flag", transfer, []string{"--nonce", "1", "--fee-dust", "0"}, "below the network minimum of 100 dust"},
+		{"fee flag under 100", transfer, []string{"--nonce", "1", "--fee-dust", "99"}, "below the network minimum of 100 dust"},
+		{"zero fee in file", `{"nonce":1,"fee_dust":0,"payload":` + transfer + `}`, nil, "below the network minimum of 100 dust"},
+		{"fee in file under 100", `{"nonce":1,"fee_dust":99,"payload":` + transfer + `}`, nil, "below the network minimum of 100 dust"},
+		{"flag lowers file fee", `{"nonce":1,"fee_dust":500,"payload":` + transfer + `}`, []string{"--fee-dust", "10"}, "below the network minimum of 100 dust"},
+		{"negative fee flag", transfer, []string{"--nonce", "1", "--fee-dust", "-1"}, "--fee-dust"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

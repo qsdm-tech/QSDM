@@ -315,6 +315,12 @@ from 2026-04-22 on.
 
 ### Changed
 
+- **2026-12-03: token signers default to the 100-dust fee.** `qsdmcli wallet sign-token-tx`,
+  the Go SDK and the JavaScript SDK (`qsdm-sdk` 0.5.1) signed QSDM-20 transactions with a fee
+  of 0 when none was given, which nodes refuse from block 1,400,000. They now use 100 dust
+  (0.000001 CELL, burned), the network minimum, and refuse to sign or submit a lower fee with a
+  clear error. `--fee-dust` and a file's `fee_dust` may still raise it.
+
 - **2026-12-01: release 20261202 (QSDM-20 tokens from block 1,400,000).** The producer has
   run release 20261202 since 2026-12-01 22:07 UTC (mining paused 6 minutes). Node release
   `hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20` follows rc1120. QSDM-20 native

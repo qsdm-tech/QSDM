@@ -6,6 +6,22 @@ Versioning: [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-03
+
+### Changed
+
+- QSDM-20: the fee now defaults to the network minimum,
+  `QSDM20_MIN_FEE_DUST` (100 dust, 0.000001 CELL, burned), instead of 0.
+  From the activation height (block 1,400,000) nodes refuse a token
+  transaction with a lower fee (422), so a 0.5.0 caller that left `feeDust`
+  out got every transaction refused. `prepareQSDM20`, `sendQSDM20` and
+  `submitQSDM20` now throw a `RangeError` for a fee under 100 before
+  anything is signed or sent.
+
+### Added
+
+- `QSDM20_MIN_FEE_DUST` (100).
+
 ### Fixed
 
 - `QSDMClient` trims trailing slashes from `baseURL` in one linear pass.

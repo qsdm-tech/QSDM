@@ -184,7 +184,8 @@ Subcommands:
            {"payload": action, "nonce": N, "fee_dust": N}, from
            --tx-file (stdin by default). The account nonce comes from
            the file, --nonce N or --auto-nonce (GET /api/v1/mining/account
-           on --api-url); --fee-dust sets the fee in dust (default 0).
+           on --api-url); --fee-dust sets the fee in dust, burned
+           (at least 100, the network minimum; default 100).
            Submit the output with: qsdmcli qsdm20 submit
 
 Common flags:

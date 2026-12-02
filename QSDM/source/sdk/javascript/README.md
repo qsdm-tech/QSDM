@@ -154,6 +154,12 @@ that digest. Nodes refuse token transactions until the network sets an
 activation height
 (`(await client.getNodeStatus()).extra.consensus_auth.qsdm20_active`).
 
+Every token transaction pays a fee of at least 100 dust (0.000001 CELL),
+which is burned. `feeDust` defaults to that minimum (`QSDM20_MIN_FEE_DUST`),
+and `prepareQSDM20`, `sendQSDM20` and `submitQSDM20` throw a `RangeError` for
+a lower fee, because nodes refuse it (422). `qsdm-sdk` 0.5.0 defaulted to 0:
+pass `feeDust: 100` there, or upgrade.
+
 ```js
 const { QSDMClient } = require('qsdm-sdk');
 const client = new QSDMClient('https://api.qsdm.tech');
@@ -166,7 +172,7 @@ const created = await client.sendQSDM20({
         initial_supply: '100000000000000', // 1 million of them to the creator
         mint: 'issuer',
     },
-    feeDust: 0,
+    feeDust: 100, // the default and minimum: 0.000001 CELL, burned
     // Sign the digest with ML-DSA-87 (empty context); return { signature, public_key }.
     signQSDM20: async (digest) => mySigner.sign(digest),
 });
