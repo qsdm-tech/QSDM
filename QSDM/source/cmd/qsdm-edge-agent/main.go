@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -294,6 +295,9 @@ func runRelay(args []string) error {
 	}
 	motherToken, err := edgepool.LoadTokenFile(motherPath)
 	if err != nil {
+		return err
+	}
+	if err := requireDistinctRelayTokens(agentToken, motherToken); err != nil {
 		return err
 	}
 	relay, err := edgepool.NewRelay(edgepool.RelayConfig{
@@ -604,16 +608,28 @@ func agentRelayURL(config agentFileConfig) string {
 	return firstNonEmpty(config.Relay, config.Coordinator)
 }
 
+// resolveRelayTokenPaths returns the agent and Mother Hive token files of a
+// Relay. The legacy --token-file names the agent credential only: every worker
+// holds that file, so it must never also be the Mother Hive credential.
 func resolveRelayTokenPaths(legacy, agent, mother string) (string, string, error) {
 	agentPath := firstNonEmpty(agent, legacy)
-	motherPath := firstNonEmpty(mother, legacy)
-	if motherPath == "" {
-		motherPath = agentPath
-	}
+	motherPath := firstNonEmpty(mother)
 	if agentPath == "" || motherPath == "" {
-		return "", "", errors.New("--agent-token-file and --mother-token-file are required (or use legacy --token-file for both)")
+		return "", "", errors.New("--agent-token-file and --mother-token-file are both required; a Relay no longer shares one --token-file between workers and Mother Hive")
+	}
+	if filepath.Clean(agentPath) == filepath.Clean(motherPath) {
+		return "", "", errors.New("--agent-token-file and --mother-token-file must be different files")
 	}
 	return agentPath, motherPath, nil
+}
+
+// requireDistinctRelayTokens refuses a Mother Hive token with the same bytes
+// as the agent token, which would let any worker act as Mother Hive.
+func requireDistinctRelayTokens(agentToken, motherToken []byte) error {
+	if subtle.ConstantTimeCompare(agentToken, motherToken) == 1 {
+		return errors.New("the Mother Hive token must differ from the agent token: create a separate one with `qsdm-edge-agent token --out mother-hive.token`")
+	}
+	return nil
 }
 
 func firstNonEmpty(values ...string) string {

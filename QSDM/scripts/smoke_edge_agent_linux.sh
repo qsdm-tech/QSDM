@@ -34,6 +34,7 @@ fi
 
 "$agent_binary" version
 "$agent_binary" token --out "$work_dir/edge-pool.token"
+"$agent_binary" token --out "$work_dir/mother-hive.token"
 "$agent_binary" configure-agent \
   --out "$work_dir/agent.json" \
   --coordinator "http://127.0.0.1:$port" \
@@ -47,7 +48,8 @@ fi
 start_coordinator() {
   "$agent_binary" coordinator \
     --listen "127.0.0.1:$port" \
-    --token-file "$work_dir/edge-pool.token" \
+    --agent-token-file "$work_dir/edge-pool.token" \
+    --mother-token-file "$work_dir/mother-hive.token" \
     --state-dir "$work_dir/coordinator-state" \
     --cpu-units 1000 \
     >"$work_dir/coordinator.log" 2>&1 &
@@ -60,7 +62,7 @@ wait_for_receipts() {
   while (( SECONDS < deadline )); do
     if status="$("$agent_binary" status \
       --coordinator "http://127.0.0.1:$port" \
-      --token-file "$work_dir/edge-pool.token" \
+      --mother-token-file "$work_dir/mother-hive.token" \
       --worker-id linux-smoke-status 2>/dev/null)"; then
       count="$(printf '%s\n' "$status" | sed -n 's/.*"cpu": \([0-9][0-9]*\).*/\1/p' | head -n 1)"
       if [[ -n "$count" ]] && (( count >= minimum )); then
@@ -117,7 +119,8 @@ grep -q "$installed_config" "$installed_unit"
 HOME="$service_home" XDG_CONFIG_HOME="$service_config" PATH="$fake_bin:/usr/bin:/bin" \
   "$agent_binary" install-relay-service \
   --listen 127.0.0.1:17741 \
-  --token-file "$work_dir/edge-pool.token" >/dev/null
+  --agent-token-file "$work_dir/edge-pool.token" \
+  --mother-token-file "$work_dir/mother-hive.token" >/dev/null
 installed_relay_unit="$service_config/systemd/user/qsdm-edge-relay.service"
 test "$(stat -c '%a' "$installed_relay_unit")" = "600"
 grep -q '^Restart=always$' "$installed_relay_unit"
