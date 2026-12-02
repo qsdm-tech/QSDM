@@ -27,7 +27,7 @@ func TestQSDM20StateRootListing(t *testing.T) {
 	}
 	apply := func(w qsdm20Wallet, nonce uint64, a QSDM20Action, height uint64) {
 		t.Helper()
-		if err := store.ApplyHistoricalTx(w.signedTx(t, nonce, 0, a), height); err != nil {
+		if err := store.ApplyHistoricalTx(w.signedTx(t, nonce, QSDM20MinFeeDust, a), height); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -92,7 +92,7 @@ func TestQSDM20StateRootDeterminismAndOrderIndependence(t *testing.T) {
 	ws := []qsdm20Wallet{newQSDM20Wallet(t), newQSDM20Wallet(t), newQSDM20Wallet(t), newQSDM20Wallet(t)}
 	var txs []*mempool.Tx
 	for i, w := range ws {
-		txs = append(txs, w.signedTx(t, 0, 0, qsdm20Create("T"+strconv.Itoa(i), "Token "+strconv.Itoa(i), uint8(i), "1000", "1000", QSDM20MintNone, "")))
+		txs = append(txs, w.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("T"+strconv.Itoa(i), "Token "+strconv.Itoa(i), uint8(i), "1000", "1000", QSDM20MintNone, "")))
 	}
 	// Each creator then sends units of its own token to every other wallet.
 	for i, w := range ws {
@@ -102,7 +102,7 @@ func TestQSDM20StateRootDeterminismAndOrderIndependence(t *testing.T) {
 			if i == j {
 				continue
 			}
-			txs = append(txs, w.signedTx(t, nonce, 0, qsdm20Transfer(id, to.address, strconv.Itoa(10*(j+1)))))
+			txs = append(txs, w.signedTx(t, nonce, QSDM20MinFeeDust, qsdm20Transfer(id, to.address, strconv.Itoa(10*(j+1)))))
 			nonce++
 		}
 	}
@@ -142,7 +142,7 @@ func TestQSDM20StateRootDeterminismAndOrderIndependence(t *testing.T) {
 	for _, i := range forward {
 		_ = store.ApplyHistoricalTx(txs[i], 3)
 	}
-	extra := ws[0].signedTx(t, uint64(len(ws)), 0, qsdm20Burn(QSDM20TokenID(ws[0].address, 0), "1"))
+	extra := ws[0].signedTx(t, uint64(len(ws)), QSDM20MinFeeDust, qsdm20Burn(QSDM20TokenID(ws[0].address, 0), "1"))
 	if err := store.ApplyHistoricalTx(extra, 3); err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestQSDM20CloneRestoreRoundTrip(t *testing.T) {
 	if snap.StateRoot() != root {
 		t.Fatal("live changes reached the clone")
 	}
-	snapTx := alice.signedTx(t, 1, 0, qsdm20Transfer(id, bob.address, "1"))
+	snapTx := alice.signedTx(t, 1, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "1"))
 	if err := snap.ApplyHistoricalTx(snapTx, 2); err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestQSDM20CloneRestoreRoundTrip(t *testing.T) {
 	// The restored store is a copy: changing the snapshot afterwards does
 	// not reach it.
 	restored := r.tokens.StateRoot()
-	if err := snap.ApplyHistoricalTx(alice.signedTx(t, 2, 0, qsdm20Transfer(id, bob.address, "1")), 2); err != nil {
+	if err := snap.ApplyHistoricalTx(alice.signedTx(t, 2, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "1")), 2); err != nil {
 		t.Fatal(err)
 	}
 	if r.tokens.StateRoot() != restored {
@@ -289,7 +289,7 @@ func TestQSDM20RootUnchangedUntilFirstToken(t *testing.T) {
 	if before == golden[4] {
 		t.Fatal("crediting the issuer did not change the account root")
 	}
-	if err := aware.ApplyTx(issuer.signedTx(t, 0, 0, qsdm20Create("FIRST", "First token", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
+	if err := aware.ApplyTx(issuer.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("FIRST", "First token", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
 		t.Fatal(err)
 	}
 	accountsOnly := NewEnrollmentAwareApplier(accounts, nil)
@@ -403,7 +403,7 @@ func TestQSDM20BlocksBelowActivationJudgedAsBefore(t *testing.T) {
 		aware.SetHeightFn(func() uint64 { return bp.TipHeight() + 1 })
 		return bp, pool, aware, accounts
 	}
-	create := issuer.signedTx(t, 0, 0, qsdm20Create("EARLY", "Too early", 0, "1", "1", QSDM20MintNone, ""))
+	create := issuer.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("EARLY", "Too early", 0, "1", "1", QSDM20MintNone, ""))
 
 	_, gated, gatedAware, _ := newNode(true)
 	gated.SetAdmissionChecker(QSDM20AdmissionChecker(gatedAware.NextBlockHeight, nil))

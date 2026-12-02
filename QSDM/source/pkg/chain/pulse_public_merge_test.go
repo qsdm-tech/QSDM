@@ -73,7 +73,7 @@ func TestPulseEmptyStoreKeepsThePublicRoots(t *testing.T) {
 	}
 	issuer := newQSDM20Wallet(t)
 	accounts.Credit(issuer.address, 1)
-	if err := aware.ApplyTx(issuer.signedTx(t, 0, 0, qsdm20Create("FIRST", "First token", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
+	if err := aware.ApplyTx(issuer.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("FIRST", "First token", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
 		t.Fatal(err)
 	}
 	accountsOnly := NewEnrollmentAwareApplier(accounts, nil)
@@ -106,7 +106,7 @@ func TestPulseFoldsAfterQSDM20(t *testing.T) {
 
 	issuer := newQSDM20Wallet(t)
 	f.accounts.Credit(issuer.address, 1)
-	if err := f.aware.ApplyTx(issuer.signedTx(t, 0, 0, qsdm20Create("PLS", "Pulse test", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
+	if err := f.aware.ApplyTx(issuer.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("PLS", "Pulse test", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
 		t.Fatal(err)
 	}
 	if tokens.Count() == 0 {

@@ -19,7 +19,7 @@ func TestTaskGuards_FoldLastAfterQSDM20AndPulse(t *testing.T) {
 	f.must(f.pulseTx(f.m1, PulseAction{Op: "join", Pool: string(f.pool.ID())}))
 	issuer := newQSDM20Wallet(t)
 	f.accounts.Credit(issuer.address, 1)
-	if err := f.aware.ApplyTx(issuer.signedTx(t, 0, 0, qsdm20Create("GRD", "Guard fold", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
+	if err := f.aware.ApplyTx(issuer.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("GRD", "Guard fold", 0, "1", "1", QSDM20MintNone, ""))); err != nil {
 		t.Fatal(err)
 	}
 	if tokens.Count() == 0 || f.ps.Count() == 0 {

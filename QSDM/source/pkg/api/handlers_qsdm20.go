@@ -13,10 +13,12 @@ package api
 // node checks the transaction against its current state (activation height,
 // signature, nonce, fee and token rules) before the mempool takes it.
 //
-// Pagination: limit is optional; without it every remaining item is
-// returned. With it, a page ends with next_cursor, which the next request
-// passes back as cursor. A cursor names the last item returned, so a page
-// boundary does not move when items are added.
+// Pagination: every list route (tokens, holders, balances) returns at most
+// limit items, QSDM20ListDefaultLimit (200) when limit is absent and never
+// more than RecentListMaxLimit (a larger limit is clamped, as on the other
+// recent-record lists). A page that leaves items ends with next_cursor, which
+// the next request passes back as cursor. A cursor names the last item
+// returned, so a page boundary does not move when items are added.
 
 import (
 	"encoding/json"
@@ -145,11 +147,13 @@ type QSDM20HoldersResponse struct {
 }
 
 type QSDM20BalancesResponse struct {
-	Runtime   string                `json:"runtime"`
-	Source    string                `json:"source"`
-	StateRoot string                `json:"state_root"`
-	Address   string                `json:"address"`
-	Balances  []chain.QSDM20Balance `json:"balances"`
+	Runtime    string                `json:"runtime"`
+	Source     string                `json:"source"`
+	StateRoot  string                `json:"state_root"`
+	Address    string                `json:"address"`
+	Balances   []chain.QSDM20Balance `json:"balances"`
+	NextCursor string                `json:"next_cursor,omitempty"`
+	HasMore    bool                  `json:"has_more"`
 }
 
 // QSDM20TxFromRequest builds the consensus transaction for a submit body,
@@ -347,7 +351,8 @@ func (h *Handlers) QSDM20TokenRouteHandler(w http.ResponseWriter, r *http.Reques
 }
 
 // QSDM20BalancesHandler serves GET /api/v1/qsdm20/balances/{address}: every
-// token the address holds, by token id.
+// token the address holds, by token id. The cursor is the token id of the
+// last balance of the previous page.
 func (h *Handlers) QSDM20BalancesHandler(w http.ResponseWriter, r *http.Request) {
 	provider, ok := qsdm20ReadProvider(w, r)
 	if !ok {
@@ -358,14 +363,30 @@ func (h *Handlers) QSDM20BalancesHandler(w http.ResponseWriter, r *http.Request)
 		writeErrorResponse(w, http.StatusBadRequest, "address must be 64 lowercase hex characters")
 		return
 	}
-	balances := provider.BalancesOf(address)
-	if balances == nil {
-		balances = []chain.QSDM20Balance{}
+	limit, err := qsdm20Limit(r)
+	if err != nil {
+		writeErrorResponse(w, http.StatusBadRequest, err.Error())
+		return
 	}
-	writeJSONResponse(w, http.StatusOK, QSDM20BalancesResponse{
+	balances := provider.BalancesOf(address)
+	start := 0
+	if raw := r.URL.Query().Get("cursor"); raw != "" {
+		if !qsdm20Hex64(raw) {
+			writeErrorResponse(w, http.StatusBadRequest, "cursor must be a token id from next_cursor")
+			return
+		}
+		start = sort.Search(len(balances), func(i int) bool { return balances[i].Token > raw })
+	}
+	page, hasMore := qsdm20Page(len(balances), start, limit)
+	resp := QSDM20BalancesResponse{
 		Runtime: "qsdm-native", Source: "chain", StateRoot: provider.StateRoot(),
-		Address: address, Balances: balances,
-	})
+		Address: address, Balances: append([]chain.QSDM20Balance{}, balances[start:page]...),
+		HasMore: hasMore,
+	}
+	if hasMore {
+		resp.NextCursor = balances[page-1].Token
+	}
+	writeJSONResponse(w, http.StatusOK, resp)
 }
 
 func qsdm20ReadProvider(w http.ResponseWriter, r *http.Request) (QSDM20StateProvider, bool) {
@@ -383,16 +404,24 @@ func qsdm20ReadProvider(w http.ResponseWriter, r *http.Request) (QSDM20StateProv
 	return provider, true
 }
 
-// qsdm20Limit reads the optional page size: absent means every remaining
-// item; present, it must be a positive integer.
+// QSDM20ListDefaultLimit is the page size of the QSDM-20 list routes when the
+// request names no limit.
+const QSDM20ListDefaultLimit = 200
+
+// qsdm20Limit reads the page size: absent means QSDM20ListDefaultLimit;
+// present, it must be a positive integer, and one above RecentListMaxLimit is
+// clamped to it.
 func qsdm20Limit(r *http.Request) (int, error) {
 	raw := r.URL.Query().Get("limit")
 	if raw == "" {
-		return 0, nil
+		return QSDM20ListDefaultLimit, nil
 	}
 	n, err := strconv.Atoi(raw)
 	if err != nil || n < 1 {
 		return 0, errors.New("limit must be a positive integer")
+	}
+	if n > RecentListMaxLimit {
+		n = RecentListMaxLimit
 	}
 	return n, nil
 }
@@ -400,7 +429,7 @@ func qsdm20Limit(r *http.Request) (int, error) {
 // qsdm20Page returns the end of the page that starts at start, and whether
 // items remain after it.
 func qsdm20Page(total, start, limit int) (end int, hasMore bool) {
-	if limit == 0 || total-start <= limit {
+	if total-start <= limit {
 		return total, false
 	}
 	return start + limit, true

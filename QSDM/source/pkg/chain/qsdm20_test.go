@@ -523,7 +523,7 @@ func TestQSDM20SignatureChecks(t *testing.T) {
 
 func TestQSDM20AdmissionChecker(t *testing.T) {
 	w := newQSDM20Wallet(t)
-	tx := w.signedTx(t, 0, 0, qsdm20Create("ADM", "Admission", 0, "1", "1", QSDM20MintNone, ""))
+	tx := w.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("ADM", "Admission", 0, "1", "1", QSDM20MintNone, ""))
 	var calls int
 	next := func(*mempool.Tx) error { calls++; return nil }
 	height := uint64(99)

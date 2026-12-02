@@ -1784,8 +1784,8 @@ func main() {
 	// QSDM-20 tokens (qsdm/token/v1, QSDM/docs/docs/QSDM_20.md): below this
 	// height admission refuses every token transaction, and a block that
 	// carries one anyway is judged as by a node without QSDM-20 (a plain CELL
-	// transfer). Zero, the default, keeps them off, and the state root never
-	// gains its qsdm-20 segment.
+	// transfer), and the state root never gains its qsdm-20 segment. The
+	// release default is config.QSDM20DefaultActivationHeight (1,400,000).
 	chain.SetQSDM20ActivationHeight(cfg.QSDM20ActivationHeight)
 	if cfg.QSDM20ActivationHeight > 0 {
 		logger.Info("QSDM-20 tokens scheduled",

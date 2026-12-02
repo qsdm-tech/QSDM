@@ -72,7 +72,7 @@ func (r *qsdm20Rig) mustApply(tx *mempool.Tx) {
 // do applies a from w at its current nonce and must succeed.
 func (r *qsdm20Rig) do(w qsdm20Wallet, a QSDM20Action) *mempool.Tx {
 	r.t.Helper()
-	tx := r.tx(w, 0, a)
+	tx := r.tx(w, QSDM20MinFeeDust, a)
 	r.mustApply(tx)
 	return tx
 }
@@ -184,9 +184,9 @@ func TestQSDM20TransferAndInsufficientUnits(t *testing.T) {
 		t.Fatalf("self transfer changed the balance: %s", r.balance(id, alice.address))
 	}
 
-	r.refused(r.tx(alice, 0, qsdm20Transfer(id, bob.address, "91")), ErrQSDM20InsufficientUnits)
-	r.refused(r.tx(bob, 0, qsdm20Transfer(id, alice.address, "1")), ErrQSDM20InsufficientUnits)
-	r.refused(r.tx(alice, 0, qsdm20Transfer(id, alice.address, "91")), ErrQSDM20InsufficientUnits)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "91")), ErrQSDM20InsufficientUnits)
+	r.refused(r.tx(bob, QSDM20MinFeeDust, qsdm20Transfer(id, alice.address, "1")), ErrQSDM20InsufficientUnits)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(id, alice.address, "91")), ErrQSDM20InsufficientUnits)
 	if s := r.token(id).Supply; s != "100" {
 		t.Fatalf("supply moved: %s", s)
 	}
@@ -196,10 +196,10 @@ func TestQSDM20UnknownTokenRefused(t *testing.T) {
 	r := newQSDM20Rig(t, 1)
 	alice, bob := r.wallet(1), r.wallet(1)
 	unknown := QSDM20TokenID(bob.address, 99)
-	r.refused(r.tx(alice, 0, qsdm20Transfer(unknown, bob.address, "1")), ErrQSDM20UnknownToken)
-	r.refused(r.tx(alice, 0, qsdm20MintAction(unknown, alice.address, "1")), ErrQSDM20UnknownToken)
-	r.refused(r.tx(alice, 0, qsdm20Burn(unknown, "1")), ErrQSDM20UnknownToken)
-	r.refused(r.tx(alice, 0, qsdm20Renounce(unknown)), ErrQSDM20UnknownToken)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(unknown, bob.address, "1")), ErrQSDM20UnknownToken)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20MintAction(unknown, alice.address, "1")), ErrQSDM20UnknownToken)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20Burn(unknown, "1")), ErrQSDM20UnknownToken)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20Renounce(unknown)), ErrQSDM20UnknownToken)
 }
 
 func TestQSDM20IssuerMint(t *testing.T) {
@@ -211,21 +211,21 @@ func TestQSDM20IssuerMint(t *testing.T) {
 	if b := r.balance(id, other.address); b != "400" {
 		t.Fatalf("minted to other: %s", b)
 	}
-	r.refused(r.tx(other, 0, qsdm20MintAction(id, other.address, "1")), ErrQSDM20NotIssuer)
-	r.refused(r.tx(issuer, 0, qsdm20MintAction(id, issuer.address, "501")), ErrQSDM20OverMaxSupply)
+	r.refused(r.tx(other, QSDM20MinFeeDust, qsdm20MintAction(id, other.address, "1")), ErrQSDM20NotIssuer)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20MintAction(id, issuer.address, "501")), ErrQSDM20OverMaxSupply)
 	r.do(issuer, qsdm20MintAction(id, issuer.address, "500")) // exactly up to max_supply
 	tok := r.token(id)
 	if tok.Minted != "1000" || tok.Supply != "1000" || tok.MaxSupply != "1000" {
 		t.Fatalf("after minting to max: %+v", tok)
 	}
-	r.refused(r.tx(issuer, 0, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20OverMaxSupply)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20OverMaxSupply)
 }
 
 func TestQSDM20MintRefusedForFixedSupply(t *testing.T) {
 	r := newQSDM20Rig(t, 1)
 	issuer := r.wallet(1)
 	id := r.create(issuer, qsdm20Create("FIX", "Fixed", 0, "5", "5", QSDM20MintNone, ""))
-	r.refused(r.tx(issuer, 0, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20MintingOff)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20MintingOff)
 }
 
 func TestQSDM20OpenMint(t *testing.T) {
@@ -238,11 +238,11 @@ func TestQSDM20OpenMint(t *testing.T) {
 
 	r.do(minter, qsdm20MintAction(id, minter.address, "100")) // exactly mint_limit
 	r.do(issuer, qsdm20MintAction(id, issuer.address, "50"))  // the issuer mints like anyone
-	r.refused(r.tx(minter, 0, qsdm20MintAction(id, minter.address, "101")), ErrQSDM20OverMintLimit)
-	r.refused(r.tx(minter, 0, qsdm20MintAction(id, other.address, "1")), ErrQSDM20OpenMintRecipient)
-	r.refused(r.tx(issuer, 0, qsdm20MintAction(id, other.address, "1")), ErrQSDM20OpenMintRecipient)
+	r.refused(r.tx(minter, QSDM20MinFeeDust, qsdm20MintAction(id, minter.address, "101")), ErrQSDM20OverMintLimit)
+	r.refused(r.tx(minter, QSDM20MinFeeDust, qsdm20MintAction(id, other.address, "1")), ErrQSDM20OpenMintRecipient)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20MintAction(id, other.address, "1")), ErrQSDM20OpenMintRecipient)
 	r.do(other, qsdm20MintAction(id, other.address, "100")) // minted 250 = max
-	r.refused(r.tx(other, 0, qsdm20MintAction(id, other.address, "1")), ErrQSDM20OverMaxSupply)
+	r.refused(r.tx(other, QSDM20MinFeeDust, qsdm20MintAction(id, other.address, "1")), ErrQSDM20OverMaxSupply)
 	tok := r.token(id)
 	if tok.Minted != "250" || tok.Holders != 3 {
 		t.Fatalf("after the fair launch: %+v", tok)
@@ -260,14 +260,14 @@ func TestQSDM20BurnedUnitsCannotBeReminted(t *testing.T) {
 	if tok.Minted != "100" || tok.Burned != "40" || tok.Supply != "60" || r.balance(id, issuer.address) != "60" {
 		t.Fatalf("after burn: %+v balance %s", tok, r.balance(id, issuer.address))
 	}
-	r.refused(r.tx(issuer, 0, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20OverMaxSupply)
-	r.refused(r.tx(issuer, 0, qsdm20Burn(id, "61")), ErrQSDM20InsufficientUnits)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20OverMaxSupply)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20Burn(id, "61")), ErrQSDM20InsufficientUnits)
 	r.do(issuer, qsdm20Burn(id, "60"))
 	if tok := r.token(id); tok.Supply != "0" || tok.Holders != 0 || tok.Burned != "100" {
 		t.Fatalf("after burning everything: %+v", tok)
 	}
 	other := r.wallet(1)
-	r.refused(r.tx(other, 0, qsdm20Burn(id, "1")), ErrQSDM20InsufficientUnits)
+	r.refused(r.tx(other, QSDM20MinFeeDust, qsdm20Burn(id, "1")), ErrQSDM20InsufficientUnits)
 }
 
 func TestQSDM20Renounce(t *testing.T) {
@@ -277,26 +277,26 @@ func TestQSDM20Renounce(t *testing.T) {
 	r.do(issuer, qsdm20MintAction(id, other.address, "15"))
 	r.do(other, qsdm20Burn(id, "5"))
 
-	r.refused(r.tx(other, 0, qsdm20Renounce(id)), ErrQSDM20NotIssuer)
+	r.refused(r.tx(other, QSDM20MinFeeDust, qsdm20Renounce(id)), ErrQSDM20NotIssuer)
 	r.do(issuer, qsdm20Renounce(id))
 	tok := r.token(id)
 	if tok.Mint != QSDM20MintNone || tok.MaxSupply != "25" || tok.Minted != "25" || tok.Burned != "5" || tok.Supply != "20" {
 		t.Fatalf("after renounce: %+v (max_supply must become the 25 minted so far)", tok)
 	}
-	r.refused(r.tx(issuer, 0, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20MintingOff)
-	r.refused(r.tx(issuer, 0, qsdm20Renounce(id)), ErrQSDM20MintingOff)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20MintAction(id, issuer.address, "1")), ErrQSDM20MintingOff)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20Renounce(id)), ErrQSDM20MintingOff)
 
 	fixed := r.create(issuer, qsdm20Create("FIX", "Fixed", 0, "3", "3", QSDM20MintNone, ""))
-	r.refused(r.tx(issuer, 0, qsdm20Renounce(fixed)), ErrQSDM20MintingOff)
+	r.refused(r.tx(issuer, QSDM20MinFeeDust, qsdm20Renounce(fixed)), ErrQSDM20MintingOff)
 
 	open := r.create(issuer, qsdm20Create("OPN", "Open", 0, "1000", "0", QSDM20MintOpen, "10"))
 	r.do(other, qsdm20MintAction(open, other.address, "7"))
-	r.refused(r.tx(other, 0, qsdm20Renounce(open)), ErrQSDM20NotIssuer)
+	r.refused(r.tx(other, QSDM20MinFeeDust, qsdm20Renounce(open)), ErrQSDM20NotIssuer)
 	r.do(issuer, qsdm20Renounce(open))
 	if tok := r.token(open); tok.Mint != QSDM20MintNone || tok.MaxSupply != "7" || tok.MintLimit != "" {
 		t.Fatalf("renounced open token: %+v", tok)
 	}
-	r.refused(r.tx(other, 0, qsdm20MintAction(open, other.address, "1")), ErrQSDM20MintingOff)
+	r.refused(r.tx(other, QSDM20MinFeeDust, qsdm20MintAction(open, other.address, "1")), ErrQSDM20MintingOff)
 }
 
 // The CELL side: the sender needs an account with the fee, and the fee is
@@ -323,7 +323,7 @@ func TestQSDM20FeeAndAccountRefusals(t *testing.T) {
 	}
 
 	stranger := newQSDM20Wallet(t) // no CELL account
-	r.refused(stranger.signedTx(t, 0, 0, qsdm20Create("NOA", "No account", 0, "1", "1", QSDM20MintNone, "")), nil)
+	r.refused(stranger.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("NOA", "No account", 0, "1", "1", QSDM20MintNone, "")), nil)
 	if _, ok := r.accounts.Get(stranger.address); ok {
 		t.Fatal("a refused transaction created an account")
 	}
@@ -332,21 +332,21 @@ func TestQSDM20FeeAndAccountRefusals(t *testing.T) {
 func TestQSDM20ReplayedNonceRefused(t *testing.T) {
 	r := newQSDM20Rig(t, 1)
 	alice, bob := r.wallet(1), r.wallet(1)
-	create := r.tx(alice, 0, qsdm20Create("RPL", "Replay", 0, "100", "100", QSDM20MintNone, ""))
+	create := r.tx(alice, QSDM20MinFeeDust, qsdm20Create("RPL", "Replay", 0, "100", "100", QSDM20MintNone, ""))
 	r.mustApply(create)
 	id := QSDM20TokenID(alice.address, 0)
 	r.refused(create, ErrQSDM20TokenExists) // the same create again
 
-	transfer := r.tx(alice, 0, qsdm20Transfer(id, bob.address, "10"))
+	transfer := r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "10"))
 	r.mustApply(transfer)
 	r.refused(transfer, nil) // nonce 1 is used
 	if r.balance(id, bob.address) != "10" {
 		t.Fatalf("replayed transfer moved units: %s", r.balance(id, bob.address))
 	}
 	// A different transaction at a used nonce is refused too.
-	r.refused(alice.signedTx(t, 1, 0, qsdm20Transfer(id, bob.address, "11")), nil)
+	r.refused(alice.signedTx(t, 1, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "11")), nil)
 	// And one at a future nonce.
-	r.refused(alice.signedTx(t, 5, 0, qsdm20Transfer(id, bob.address, "1")), nil)
+	r.refused(alice.signedTx(t, 5, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "1")), nil)
 }
 
 func qsdm20AccountsDump(as *AccountStore) string {
@@ -395,7 +395,7 @@ func TestQSDM20BelowActivationJudgedAsBefore(t *testing.T) {
 	alice := r.wallet(1)
 	create := qsdm20Create("ACT", "Activation", 0, "1", "1", QSDM20MintNone, "")
 	r.height = 99
-	if err := r.aware.CheckQSDM20Tx(r.tx(alice, 0, create)); !errors.Is(err, ErrQSDM20Inactive) {
+	if err := r.aware.CheckQSDM20Tx(r.tx(alice, QSDM20MinFeeDust, create)); !errors.Is(err, ErrQSDM20Inactive) {
 		t.Fatalf("submit check below the height: %v", err)
 	}
 	early := r.tx(alice, 1_000, create)
@@ -408,7 +408,7 @@ func TestQSDM20BelowActivationJudgedAsBefore(t *testing.T) {
 		t.Fatalf("historical replay below the height: %v", err)
 	}
 	r.height = 100
-	tx := r.tx(alice, 0, create)
+	tx := r.tx(alice, QSDM20MinFeeDust, create)
 	r.mustApply(tx)
 	if r.tokens.Count() != 1 {
 		t.Fatalf("%d tokens at the activation height", r.tokens.Count())
@@ -434,17 +434,17 @@ func TestQSDM20SwitchedOffJudgesBlocksAsBefore(t *testing.T) {
 		}
 		r.judgedAsBefore(tx)
 		r.judgedAsBefore(tx)
-		r.judgedAsBefore(alice.signedTx(t, 7, 0, create)) // a future nonce
+		r.judgedAsBefore(alice.signedTx(t, 7, QSDM20MinFeeDust, create)) // a future nonce
 	}
 	r := newQSDM20Rig(t, 0)
 	alice := r.wallet(2)
 	r.aware.SetHeightFn(nil)
-	r.judgedAsBefore(r.tx(alice, 0, create))
+	r.judgedAsBefore(r.tx(alice, QSDM20MinFeeDust, create))
 	r.aware.SetQSDM20StateStore(nil)
-	r.judgedAsBefore(r.tx(alice, 0, create))
-	r.judgedAsBefore(newQSDM20Wallet(t).signedTx(t, 0, 0, create)) // no CELL account
+	r.judgedAsBefore(r.tx(alice, QSDM20MinFeeDust, create))
+	r.judgedAsBefore(newQSDM20Wallet(t).signedTx(t, 0, QSDM20MinFeeDust, create)) // no CELL account
 
-	tx := r.tx(alice, 0, create)
+	tx := r.tx(alice, QSDM20MinFeeDust, create)
 	for _, h := range []uint64{0, 1, 1 << 40} {
 		if err := NewQSDM20StateStore().ApplyHistoricalTx(tx, h); !errors.Is(err, ErrQSDM20Inactive) {
 			t.Fatalf("historical replay at %d: %v", h, err)
@@ -459,7 +459,7 @@ func TestQSDM20NoHeightSourceFailsClosed(t *testing.T) {
 	r := newQSDM20Rig(t, 1)
 	alice := r.wallet(1)
 	r.aware.SetHeightFn(nil)
-	r.refused(r.tx(alice, 0, qsdm20Create("NHS", "No height", 0, "1", "1", QSDM20MintNone, "")), ErrEnrollmentHeightUnset)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20Create("NHS", "No height", 0, "1", "1", QSDM20MintNone, "")), ErrEnrollmentHeightUnset)
 }
 
 func TestQSDM20StoreNotWiredRefused(t *testing.T) {
@@ -469,7 +469,7 @@ func TestQSDM20StoreNotWiredRefused(t *testing.T) {
 	accounts.Credit(alice.address, 1)
 	aware := NewEnrollmentAwareApplier(accounts, nil)
 	aware.SetHeightFn(func() uint64 { return 5 })
-	tx := alice.signedTx(t, 0, 0, qsdm20Create("NW", "Not wired", 0, "1", "1", QSDM20MintNone, ""))
+	tx := alice.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Create("NW", "Not wired", 0, "1", "1", QSDM20MintNone, ""))
 	if err := aware.ApplyTx(tx); !errors.Is(err, ErrQSDM20StateNotWired) {
 		t.Fatalf("got %v", err)
 	}
@@ -499,7 +499,7 @@ func TestQSDM20SignatureRefusedAtApply(t *testing.T) {
 	forged.Signature, forged.PublicKey = hex.EncodeToString(sig), hex.EncodeToString(mallory.pub)
 	r.refused(forged, ErrQSDM20Signature)
 
-	tampered := r.tx(alice, 0, qsdm20Transfer(id, mallory.address, "1"))
+	tampered := r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(id, mallory.address, "1"))
 	raw, _ := hex.DecodeString(tampered.Signature)
 	raw[0] ^= 0x80
 	tampered.Signature = hex.EncodeToString(raw)
@@ -515,9 +515,9 @@ func TestQSDM20CheckMatchesApply(t *testing.T) {
 	r := newQSDM20Rig(t, 1)
 	alice, bob := r.wallet(1), r.wallet(1)
 	id := r.create(alice, qsdm20Create("CHK", "Check", 0, "10", "10", QSDM20MintNone, ""))
-	ok := r.tx(alice, 0, qsdm20Transfer(id, bob.address, "10"))
-	tooMuch := r.tx(alice, 0, qsdm20Transfer(id, bob.address, "11"))
-	stale := alice.signedTx(t, 0, 0, qsdm20Transfer(id, bob.address, "1"))
+	ok := r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "10"))
+	tooMuch := r.tx(alice, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "11"))
+	stale := alice.signedTx(t, 0, QSDM20MinFeeDust, qsdm20Transfer(id, bob.address, "1"))
 	before := r.snapshot()
 	if err := r.aware.CheckQSDM20Tx(ok); err != nil {
 		t.Fatalf("check of a valid transfer: %v", err)
@@ -561,7 +561,7 @@ func TestQSDM20SupplyInvariant(t *testing.T) {
 		default:
 			a = qsdm20MintAction(id, w.address, amount)
 		}
-		_ = r.aware.ApplyTx(r.tx(w, 0, a))
+		_ = r.aware.ApplyTx(r.tx(w, QSDM20MinFeeDust, a))
 		for _, id := range ids {
 			tok := r.token(id)
 			holders, _ := r.tokens.Holders(id)
@@ -596,7 +596,7 @@ func TestQSDM20LargestAmounts(t *testing.T) {
 	if tok := r.token(id); tok.Minted != qsdm20MaxUnitsString || tok.Supply != qsdm20MaxUnitsString {
 		t.Fatalf("minted to 2^256-1: %+v", tok)
 	}
-	r.refused(r.tx(alice, 0, qsdm20MintAction(id, bob.address, "1")), ErrQSDM20OverMaxSupply)
+	r.refused(r.tx(alice, QSDM20MinFeeDust, qsdm20MintAction(id, bob.address, "1")), ErrQSDM20OverMaxSupply)
 	r.do(alice, qsdm20Transfer(id, bob.address, "1"))
 	if b := r.balance(id, bob.address); b != qsdm20MaxUnitsString {
 		t.Fatalf("bob holds %s", b)

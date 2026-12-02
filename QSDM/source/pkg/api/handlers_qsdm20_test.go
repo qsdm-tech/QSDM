@@ -132,7 +132,7 @@ func (r *qsdm20APIRig) submit(v any) *httptest.ResponseRecorder {
 // would and returns the submit response.
 func (r *qsdm20APIRig) send(w qsdm20APIWallet, a chain.QSDM20Action) QSDM20SubmitResponse {
 	r.t.Helper()
-	rec := r.submit(w.request(r.t, r.nonce(w), 0, a))
+	rec := r.submit(w.request(r.t, r.nonce(w), chain.QSDM20MinFeeDust, a))
 	if rec.Code != http.StatusOK {
 		r.t.Fatalf("submit %s: %d %s", a.Action, rec.Code, rec.Body.String())
 	}
@@ -259,38 +259,40 @@ func TestQSDM20SubmitRefusals(t *testing.T) {
 			t.Fatalf("%s: %d %s (want %d containing %q)", name, rec.Code, rec.Body.String(), code, contains)
 		}
 	}
-	tampered := alice.request(t, r.nonce(alice), 0, transfer)
+	tampered := alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, transfer)
 	sig, _ := hex.DecodeString(tampered.Signature)
 	sig[0] ^= 0x80
 	tampered.Signature = hex.EncodeToString(sig)
 	expect("tampered signature", r.submit(tampered), http.StatusUnprocessableEntity, "signature")
 
-	wrongKey := alice.request(t, r.nonce(alice), 0, transfer)
+	wrongKey := alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, transfer)
 	wrongKey.PublicKey = hex.EncodeToString(bob.pub)
 	expect("wrong public key", r.submit(wrongKey), http.StatusUnprocessableEntity, "does not hash to the sender")
 
-	expect("stale nonce", r.submit(alice.request(t, 0, 0, transfer)), http.StatusUnprocessableEntity, "nonce mismatch")
-	expect("future nonce", r.submit(alice.request(t, 9, 0, transfer)), http.StatusUnprocessableEntity, "nonce mismatch")
+	expect("stale nonce", r.submit(alice.request(t, 0, chain.QSDM20MinFeeDust, transfer)), http.StatusUnprocessableEntity, "nonce mismatch")
+	expect("future nonce", r.submit(alice.request(t, 9, chain.QSDM20MinFeeDust, transfer)), http.StatusUnprocessableEntity, "nonce mismatch")
 	expect("fee over balance", r.submit(alice.request(t, r.nonce(alice), 200_000_000, transfer)), http.StatusUnprocessableEntity, "insufficient balance")
-	expect("no CELL account", r.submit(newQSDM20APIWallet(t).request(t, 0, 0, createAction("NOA", "1", "1", chain.QSDM20MintNone, ""))),
+	expect("no CELL account", r.submit(newQSDM20APIWallet(t).request(t, 0, chain.QSDM20MinFeeDust, createAction("NOA", "1", "1", chain.QSDM20MintNone, ""))),
 		http.StatusUnprocessableEntity, "not found")
 
 	unknown := transfer
 	unknown.Token = strings.Repeat("ab", 32)
-	expect("unknown token", r.submit(alice.request(t, r.nonce(alice), 0, unknown)), http.StatusUnprocessableEntity, "unknown QSDM-20 token")
+	expect("unknown token", r.submit(alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, unknown)), http.StatusUnprocessableEntity, "unknown QSDM-20 token")
 	tooMuch := transfer
 	tooMuch.Amount = "101"
-	expect("too many units", r.submit(alice.request(t, r.nonce(alice), 0, tooMuch)), http.StatusUnprocessableEntity, "not enough token units")
+	expect("too many units", r.submit(alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, tooMuch)), http.StatusUnprocessableEntity, "not enough token units")
 	mint := chain.QSDM20Action{Action: chain.QSDM20ActionMint, Token: id, To: bob.address, Amount: "1"}
-	expect("mint on fixed supply", r.submit(alice.request(t, r.nonce(alice), 0, mint)), http.StatusUnprocessableEntity, "minting is off")
-	expect("renounce by another", r.submit(bob.request(t, r.nonce(bob), 0, chain.QSDM20Action{Action: chain.QSDM20ActionRenounce, Token: id})),
+	expect("mint on fixed supply", r.submit(alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, mint)), http.StatusUnprocessableEntity, "minting is off")
+	expect("renounce by another", r.submit(bob.request(t, r.nonce(bob), chain.QSDM20MinFeeDust, chain.QSDM20Action{Action: chain.QSDM20ActionRenounce, Token: id})),
 		http.StatusUnprocessableEntity, "only the token's issuer")
 	bad := createAction("lower", "1", "1", chain.QSDM20MintNone, "")
 	bad.Symbol = "lower"
-	expect("bad symbol", r.submit(alice.request(t, r.nonce(alice), 0, bad)), http.StatusUnprocessableEntity, "symbol")
+	expect("bad symbol", r.submit(alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, bad)), http.StatusUnprocessableEntity, "symbol")
+	expect("fee below the transfer floor", r.submit(alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust-1, transfer)), http.StatusUnprocessableEntity, "below the transfer fee floor")
+	expect("zero fee", r.submit(alice.request(t, r.nonce(alice), 0, transfer)), http.StatusUnprocessableEntity, "below the transfer fee floor")
 	expect("fee with no CELL value", r.submit(alice.request(t, r.nonce(alice), math.MaxUint64, transfer)), http.StatusUnprocessableEntity, "fee")
 
-	raw, _ := json.Marshal(alice.request(t, r.nonce(alice), 0, transfer))
+	raw, _ := json.Marshal(alice.request(t, r.nonce(alice), chain.QSDM20MinFeeDust, transfer))
 	withField := bytes.Replace(raw, []byte(`"sender"`), []byte(`"memo":"x","sender"`), 1)
 	expect("unknown field", r.serve(http.MethodPost, "/api/v1/qsdm20/submit", withField), http.StatusBadRequest, "unknown field")
 	payloadField := bytes.Replace(raw, []byte(`"action":"transfer"`), []byte(`"action":"transfer","memo":"x"`), 1)
@@ -303,8 +305,8 @@ func TestQSDM20SubmitRefusals(t *testing.T) {
 	if r.pool.Size() != 0 {
 		t.Fatalf("refused submissions reached the mempool: %d", r.pool.Size())
 	}
-	// Nothing above changed alice's account.
-	if acc, _ := r.accounts.Get(alice.address); acc.Nonce != 1 || acc.Balance != 1 {
+	// Nothing above changed alice's account (only the create's floor fee).
+	if acc, _ := r.accounts.Get(alice.address); acc.Nonce != 1 || acc.Balance != 1-chain.DustToCell(chain.QSDM20MinFeeDust) {
 		t.Fatalf("alice after refusals: %+v", acc)
 	}
 }
@@ -315,13 +317,13 @@ func TestQSDM20SubmitRefusedBelowActivation(t *testing.T) {
 	r := newQSDM20APIRig(t, 0)
 	alice := r.wallet(1)
 	create := createAction("OFF", "1", "1", chain.QSDM20MintNone, "")
-	rec := r.submit(alice.request(t, 0, 0, create))
+	rec := r.submit(alice.request(t, 0, chain.QSDM20MinFeeDust, create))
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "not active") {
 		t.Fatalf("switched off: %d %s", rec.Code, rec.Body.String())
 	}
 	chain.SetQSDM20ActivationHeight(10)
 	r.height = 9
-	rec = r.submit(alice.request(t, 0, 0, create))
+	rec = r.submit(alice.request(t, 0, chain.QSDM20MinFeeDust, create))
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "below the activation height") {
 		t.Fatalf("below the height: %d %s", rec.Code, rec.Body.String())
 	}
@@ -329,12 +331,12 @@ func TestQSDM20SubmitRefusedBelowActivation(t *testing.T) {
 		t.Fatal("a refused token transaction reached the mempool")
 	}
 	r.height = 10
-	if rec := r.submit(alice.request(t, 0, 0, create)); rec.Code != http.StatusOK {
+	if rec := r.submit(alice.request(t, 0, chain.QSDM20MinFeeDust, create)); rec.Code != http.StatusOK {
 		t.Fatalf("at the height: %d %s", rec.Code, rec.Body.String())
 	}
 	// Admission also refuses at the mempool, for every path into it.
 	chain.SetQSDM20ActivationHeight(0)
-	tx, err := QSDM20TxFromRequest(r.wallet(1).request(t, 0, 0, createAction("GOS", "1", "1", chain.QSDM20MintNone, "")))
+	tx, err := QSDM20TxFromRequest(r.wallet(1).request(t, 0, chain.QSDM20MinFeeDust, createAction("GOS", "1", "1", chain.QSDM20MintNone, "")))
 	if err != nil {
 		t.Fatal(err)
 	}

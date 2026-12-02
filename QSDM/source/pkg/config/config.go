@@ -264,9 +264,13 @@ type Config struct {
 
 	// QSDM20ActivationHeight is the first height at which QSDM-20 token
 	// transactions (qsdm/token/v1) are valid ([consensus]
-	// qsdm20_activation_height or QSDM_QSDM20_ACTIVATION_HEIGHT). Zero keeps
-	// them off. See chain.SetQSDM20ActivationHeight.
+	// qsdm20_activation_height or QSDM_QSDM20_ACTIVATION_HEIGHT). Unset or 0
+	// is QSDM20DefaultActivationHeight. See chain.SetQSDM20ActivationHeight.
 	QSDM20ActivationHeight uint64
+
+	// qsdm20EnvErr holds a QSDM_QSDM20_ACTIVATION_HEIGHT that is not a
+	// decimal height. Validate refuses it, so the node does not boot.
+	qsdm20EnvErr error
 
 	// ConsensusSignerKeyPath is the validator-only ML-DSA hot key used to
 	// authenticate consensus traffic. It is not a wallet and must never hold
@@ -755,6 +759,12 @@ const RC1113RulesDefaultActivationHeight uint64 = 1_230_000
 // and 0 (key or env) cannot switch it off.
 const RC1120RulesDefaultActivationHeight uint64 = 1_320_000
 
+// QSDM20DefaultActivationHeight is the QSDM-20 token height of the qsdm20 release (block 1,400,000), applied when
+// [consensus] qsdm20_activation_height is unset or 0, like the rc1120 rules height. Every node on this release agrees
+// with no settings change; a non-zero key or QSDM_QSDM20_ACTIVATION_HEIGHT overrides it, 0 (key or env) cannot switch
+// it off, and an env value that is not a decimal height stops the boot (Validate).
+const QSDM20DefaultActivationHeight uint64 = 1_400_000
+
 // PulseDefaultActivationHeight is the PULSE rule's first height in the rc1114 release (2026-11-16: block 1,210,000,
 // about 26-27 November 2026), applied when [consensus] pulse_activation_height is unset or 0, like the rc1113 rules
 // height. Every node on rc1114 agrees with no settings change; a non-zero key or QSDM_PULSE_ACTIVATION_HEIGHT overrides it.
@@ -833,6 +843,9 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.RC1120RulesActivationHeight == 0 {
 		cfg.RC1120RulesActivationHeight = RC1120RulesDefaultActivationHeight
+	}
+	if cfg.QSDM20ActivationHeight == 0 {
+		cfg.QSDM20ActivationHeight = QSDM20DefaultActivationHeight
 	}
 	if cfg.PulseActivationHeight == 0 {
 		cfg.PulseActivationHeight = PulseDefaultActivationHeight
@@ -1074,8 +1087,16 @@ func applyEnvOverrides(cfg *Config) {
 			cfg.StreamEd25519RetirementHeight = h
 		}
 	}
+	cfg.qsdm20EnvErr = nil
 	if v := strings.TrimSpace(getEnvString("QSDM_QSDM20_ACTIVATION_HEIGHT", "")); v != "" {
-		if h, err := strconv.ParseUint(v, 10, 64); err == nil {
+		// Only a non-zero value overrides: "0" must not switch off the release
+		// default on one node. A value that is not a decimal height is an
+		// error, not a silent fallback (Validate stops the boot).
+		h, err := strconv.ParseUint(v, 10, 64)
+		switch {
+		case err != nil:
+			cfg.qsdm20EnvErr = fmt.Errorf("QSDM_QSDM20_ACTIVATION_HEIGHT=%q is not a decimal block height: %w", v, err)
+		case h != 0:
 			cfg.QSDM20ActivationHeight = h
 		}
 	}
@@ -1308,6 +1329,9 @@ func (c *Config) ResolvedSubmeshConfigPath() string {
 
 // Validate validates the configuration
 func (c *Config) Validate() error {
+	if c.qsdm20EnvErr != nil {
+		return c.qsdm20EnvErr
+	}
 	if err := c.ProducerTransition.Validate(); err != nil {
 		return err
 	}

@@ -17,10 +17,15 @@ type GossipValidationConfig struct {
 	MaxQuarantine   int
 }
 
+// TransferMinFeeCell is the fee floor of a relayed CELL transfer (the gossip
+// MinFee default below, 100 dust). QSDM-20 token transactions pay the same
+// floor from their activation height (QSDM20MinFeeDust).
+const TransferMinFeeCell = 0.000001
+
 // DefaultGossipValidationConfig returns conservative defaults.
 func DefaultGossipValidationConfig() GossipValidationConfig {
 	return GossipValidationConfig{
-		MinFee:         0.000001,
+		MinFee:         TransferMinFeeCell,
 		MaxFutureNonce: 8,
 		QuarantineTTL:  10 * time.Minute,
 		MaxQuarantine:  5000,

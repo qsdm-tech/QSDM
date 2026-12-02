@@ -65,6 +65,13 @@ const (
 	qsdm20MaxNameLen   = 48
 	qsdm20MaxDecimals  = 18
 
+	// QSDM20MinFeeDust is the smallest fee a token transaction may carry:
+	// the CELL transfer floor TransferMinFeeCell (0.000001 CELL) in dust.
+	// It is a consensus rule from the activation height (admission, the
+	// block transaction rules and the token applier); below that height no
+	// token rule runs, so nothing changes there.
+	QSDM20MinFeeDust uint64 = TransferMinFeeCell * 100_000_000
+
 	// Domains of the three length-prefixed encodings.
 	qsdm20IDDomain    = "qsdm/token/v1/id"
 	qsdm20TxDomain    = "qsdm/token/v1/tx"
@@ -99,6 +106,9 @@ var (
 	ErrQSDM20OverMintLimit     = errors.New("chain: amount is over the token's mint_limit")
 	ErrQSDM20OverMaxSupply     = errors.New("chain: the mint would pass the token's max_supply")
 	ErrQSDM20InsufficientUnits = errors.New("chain: not enough token units")
+	// ErrQSDM20FeeBelowFloor refuses a token transaction whose fee is below
+	// QSDM20MinFeeDust.
+	ErrQSDM20FeeBelowFloor = errors.New("chain: QSDM-20 fee is below the transfer fee floor")
 )
 
 var qsdm20ActivationHeight atomic.Uint64
@@ -470,6 +480,19 @@ func qsdm20FeeDust(fee float64) (uint64, error) {
 	return d, nil
 }
 
+// checkQSDM20MinFee applies the fee floor to a token transaction's fee (CELL).
+// The token rules call it only from the activation height.
+func checkQSDM20MinFee(fee float64) error {
+	feeDust, err := qsdm20FeeDust(fee)
+	if err != nil {
+		return err
+	}
+	if feeDust < QSDM20MinFeeDust {
+		return fmt.Errorf("%w: %d dust, the floor is %d dust (%v CELL)", ErrQSDM20FeeBelowFloor, feeDust, QSDM20MinFeeDust, TransferMinFeeCell)
+	}
+	return nil
+}
+
 // decodeQSDM20Tx checks everything but the signature and returns the action
 // and the signing digest.
 func decodeQSDM20Tx(tx *mempool.Tx) (QSDM20Action, []byte, error) {
@@ -592,6 +615,9 @@ func QSDM20AdmissionChecker(nextHeight func() (uint64, bool), next func(*mempool
 			return fmt.Errorf("qsdm-20 admit: %w", err)
 		}
 		if _, err := VerifyQSDM20Tx(tx); err != nil {
+			return fmt.Errorf("qsdm-20 admit: %w", err)
+		}
+		if err := checkQSDM20MinFee(tx.Fee); err != nil {
 			return fmt.Errorf("qsdm-20 admit: %w", err)
 		}
 		return nil

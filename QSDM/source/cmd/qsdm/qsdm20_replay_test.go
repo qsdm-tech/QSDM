@@ -39,13 +39,17 @@ func (w qsdm20ReplayWallet) tx(t *testing.T, nonce uint64, a chain.QSDM20Action)
 	if err != nil {
 		t.Fatal(err)
 	}
-	digest := chain.QSDM20SigningDigest(w.address, nonce, 0, a)
+	digest := chain.QSDM20SigningDigest(w.address, nonce, chain.QSDM20MinFeeDust, a)
+	fee, err := chain.QSDM20FeeCell(chain.QSDM20MinFeeDust)
+	if err != nil {
+		t.Fatal(err)
+	}
 	sig := make([]byte, mldsa87.SignatureSize)
 	if err := mldsa87.SignTo(w.private, digest, nil, true, sig); err != nil {
 		t.Fatal(err)
 	}
 	return &mempool.Tx{
-		ID: chain.QSDM20TxID(digest), Sender: w.address, Nonce: nonce, Payload: payload,
+		ID: chain.QSDM20TxID(digest), Sender: w.address, Nonce: nonce, Fee: fee, Payload: payload,
 		ContractID: chain.QSDM20ContractID, Signature: hex.EncodeToString(sig), PublicKey: hex.EncodeToString(w.pub),
 	}
 }

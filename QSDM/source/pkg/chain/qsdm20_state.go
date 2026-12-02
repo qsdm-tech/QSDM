@@ -146,6 +146,21 @@ func qsdm20UnitsString(v *big.Int) string {
 type QSDM20StateStore struct {
 	mu     sync.RWMutex
 	tokens map[string]*qsdm20Token
+
+	// root caches StateRoot while rootValid. Every change of tokens goes
+	// through commitLocked, which clears it, or RestoreFromChainReplay and
+	// ChainReplayClone, which copy it with the tokens it was computed from,
+	// so the cached value is always the root of the current state. It is
+	// computed again only after a change, not on every block and every read.
+	root      string
+	rootValid bool
+}
+
+// commitLocked runs a planned change and drops the cached root. The caller
+// holds the write lock.
+func (s *QSDM20StateStore) commitLocked(commit func()) {
+	commit()
+	s.rootValid = false
 }
 
 // NewQSDM20StateStore returns an empty token state.
@@ -174,13 +189,16 @@ func (s *QSDM20StateStore) ApplyHistoricalTx(tx *mempool.Tx, height uint64) erro
 	if err != nil {
 		return err
 	}
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	commit, err := s.planLocked(action, tx.Sender, tx.Nonce, height)
 	if err != nil {
 		return err
 	}
-	commit()
+	s.commitLocked(commit)
 	return nil
 }
 
@@ -201,6 +219,9 @@ func (s *QSDM20StateStore) ApplyEconomicTxAtHeight(tx *mempool.Tx, accounts *Acc
 	if err != nil {
 		return err
 	}
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	commit, err := s.planLocked(action, tx.Sender, tx.Nonce, height)
@@ -210,7 +231,7 @@ func (s *QSDM20StateStore) ApplyEconomicTxAtHeight(tx *mempool.Tx, accounts *Acc
 	if err := accounts.ChargeAndBumpNonce(tx.Sender, tx.Fee, tx.Nonce); err != nil {
 		return err
 	}
-	commit()
+	s.commitLocked(commit)
 	return nil
 }
 
@@ -224,6 +245,9 @@ func (s *QSDM20StateStore) CheckEconomicTx(tx *mempool.Tx, accounts *AccountStor
 	}
 	action, err := VerifyQSDM20Tx(tx)
 	if err != nil {
+		return err
+	}
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
 		return err
 	}
 	s.mu.RLock()
@@ -513,6 +537,7 @@ func (s *QSDM20StateStore) ChainReplayClone() ChainReplayApplier {
 	for id, tok := range s.tokens {
 		clone.tokens[id] = tok.clone()
 	}
+	clone.root, clone.rootValid = s.root, s.rootValid
 	return clone
 }
 
@@ -531,10 +556,12 @@ func (s *QSDM20StateStore) RestoreFromChainReplay(from ChainReplayApplier) error
 	for id, tok := range other.tokens {
 		tokens[id] = tok.clone()
 	}
+	root, rootValid := other.root, other.rootValid
 	other.mu.RUnlock()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tokens = tokens
+	s.root, s.rootValid = root, rootValid
 	return nil
 }
 
@@ -546,7 +573,24 @@ func (s *QSDM20StateStore) StateRoot() string {
 		return ""
 	}
 	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if s.rootValid {
+		root := s.root
+		s.mu.RUnlock()
+		return root
+	}
+	s.mu.RUnlock()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.rootValid {
+		s.root = s.computeStateRootLocked()
+		s.rootValid = true
+	}
+	return s.root
+}
+
+// computeStateRootLocked hashes the whole token state. The caller holds the
+// lock (read or write).
+func (s *QSDM20StateStore) computeStateRootLocked() string {
 	ids := make([]string, 0, len(s.tokens))
 	for id := range s.tokens {
 		ids = append(ids, id)
