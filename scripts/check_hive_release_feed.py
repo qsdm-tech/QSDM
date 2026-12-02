@@ -5,14 +5,19 @@ from __future__ import annotations
 
 import argparse
 import base64
+import hashlib
 import json
+import os
 import re
+import shutil
 import ssl
+import subprocess
 import sys
 import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 
 # Hive 1.4.21+ trusts only the v2 release key and reads the self-contained
@@ -24,6 +29,19 @@ PINNED_RELEASE_KEY_ID = (
 RELEASE_ENVELOPE_SUFFIX = "-v2"
 SEMVER_RE = re.compile(r"^[0-9]+\.[0-9]+\.[0-9]+$")
 COMMIT_RE = re.compile(r"^[0-9a-f]{40}$")
+# An ML-DSA-87 signature is 4,627 bytes; the envelope carries it as lowercase hex,
+# the same encoding Hive requires (qsdmReleaseManifest.ts).
+SIGNATURE_RE = re.compile(r"^[0-9a-f]{9254}$")
+# The public trust root Hive pins at build time.
+TRUST_KEY_PATH = (
+    Path(__file__).resolve().parent.parent
+    / "QSDM" / "deploy" / "release-trust" / "qsdm-hive-release-key-v2.json"
+)
+# The qsdmcli binary that verifies the ML-DSA-87 signature (`qsdmcli wallet verify`,
+# the verifier Hive bundles). Defaults to `qsdmcli` on PATH.
+VERIFIER_ENV = "QSDM_RELEASE_VERIFIER"
+
+SignatureVerifier = Callable[[bytes, str, str], None]
 
 
 class FeedCheckError(RuntimeError):
@@ -48,6 +66,54 @@ def parse_updater_manifest(content: str, source: str) -> UpdaterManifest:
     return UpdaterManifest(version=values["version"], path=values["path"])
 
 
+def load_pinned_public_key(path: Path = TRUST_KEY_PATH) -> str:
+    """The pinned release public key, checked against PINNED_RELEASE_KEY_ID."""
+    try:
+        key = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise FeedCheckError(f"cannot read the pinned release key {path}: {error}") from error
+    public_key = key.get("public_key")
+    if (
+        key.get("schema") != "qsdm.release-trust-key.v1"
+        or key.get("algorithm") != "ML-DSA-87"
+        or key.get("key_id") != PINNED_RELEASE_KEY_ID
+        or not isinstance(public_key, str)
+        or not re.fullmatch(r"[0-9a-f]{5184}", public_key)
+    ):
+        raise FeedCheckError(f"pinned release key {path} is invalid")
+    if hashlib.sha256(bytes.fromhex(public_key)).hexdigest() != PINNED_RELEASE_KEY_ID:
+        raise FeedCheckError(f"pinned release key {path} does not match its key_id")
+    return public_key
+
+
+def verify_signature_with_qsdmcli(manifest: bytes, signature_hex: str, source: str) -> None:
+    """Verify the ML-DSA-87 signature over the exact manifest bytes, as Hive does."""
+    verifier = os.environ.get(VERIFIER_ENV, "").strip() or shutil.which("qsdmcli")
+    if not verifier:
+        raise FeedCheckError(
+            f"cannot verify {source}: no qsdmcli found (set {VERIFIER_ENV})"
+        )
+    public_key = load_pinned_public_key()
+    try:
+        result = subprocess.run(
+            [
+                verifier, "wallet", "verify",
+                "--public-key", public_key,
+                "--message-file", "-",
+                "--signature", signature_hex,
+            ],
+            input=manifest,
+            capture_output=True,
+            timeout=30,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError) as error:
+        raise FeedCheckError(f"cannot run the release verifier for {source}: {error}") from error
+    if result.returncode != 0:
+        detail = result.stderr.decode("utf-8", "replace").strip()
+        raise FeedCheckError(f"{source} signature does not verify: {detail}")
+
+
 def validate_release_envelope(
     content: str,
     *,
@@ -56,6 +122,7 @@ def validate_release_envelope(
     expected_commit: str,
     expected_platform: str,
     expected_artifact: str,
+    verify_signature: SignatureVerifier | None = None,
 ) -> None:
     try:
         envelope = json.loads(content)
@@ -69,14 +136,23 @@ def validate_release_envelope(
     if envelope.get("key_id") != PINNED_RELEASE_KEY_ID:
         raise FeedCheckError(f"{source} is signed by an unapproved release key")
 
+    signature = envelope.get("signature")
+    if not isinstance(signature, str) or not SIGNATURE_RE.fullmatch(signature):
+        raise FeedCheckError(f"{source} has no valid ML-DSA-87 signature")
+
     encoded_manifest = envelope.get("manifest_base64")
     if not isinstance(encoded_manifest, str) or not encoded_manifest:
         raise FeedCheckError(f"{source} has no signed manifest payload")
     try:
-        manifest = json.loads(
-            base64.b64decode(encoded_manifest, validate=True).decode("utf-8")
-        )
-    except (ValueError, UnicodeDecodeError, json.JSONDecodeError) as error:
+        manifest_bytes = base64.b64decode(encoded_manifest, validate=True)
+    except ValueError as error:
+        raise FeedCheckError(f"{source} has an invalid signed manifest: {error}") from error
+    # The signature covers the exact manifest bytes; check it before trusting
+    # anything inside them.
+    (verify_signature or verify_signature_with_qsdmcli)(manifest_bytes, signature, source)
+    try:
+        manifest = json.loads(manifest_bytes.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as error:
         raise FeedCheckError(f"{source} has an invalid signed manifest: {error}") from error
 
     expected_fields = {
@@ -116,6 +192,7 @@ def verify_feed(
     expected_commit: str,
     fetch_text: Callable[[str], str],
     require_url: Callable[[str], None],
+    verify_signature: SignatureVerifier | None = None,
 ) -> None:
     base_url = base_url.rstrip("/")
     expected_artifacts = {
@@ -153,6 +230,7 @@ def verify_feed(
             expected_commit=expected_commit,
             expected_platform=platform,
             expected_artifact=expected_artifact,
+            verify_signature=verify_signature,
         )
 
 
