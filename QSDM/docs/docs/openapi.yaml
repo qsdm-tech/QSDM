@@ -2939,7 +2939,7 @@ paths:
         - QSDM-20
       summary: Submit a signed QSDM-20 token transaction
       description: |
-        Submits a token transaction (contract qsdm/token/v1, see QSDM_20.md): create, transfer, mint, burn or renounce. signature is the sender's ML-DSA-87 signature over the signing digest of sender, nonce, fee_dust and payload, and the SHA-256 of public_key must equal sender. nonce must be the sender's current consensus account nonce (GET /mining/account returns it), and the sender's CELL account must cover fee_dust, which is burned. The node builds the transaction from the body (the canonical JSON payload, and the id qsdm20- followed by the hex signing digest) and checks it against its current state before the mempool takes it: the activation height (consensus_auth.qsdm20_active in GET /status), the field rules, the signature, the nonce, the fee and the token rules. A transaction that passes is still dropped from its block, with nothing charged, if an earlier transaction in the same block makes it invalid. Unknown JSON fields are refused. Answers 503 until the token state and mempool are wired. A read-only follower node (QSDM_API_READ_ONLY=1) answers 503.
+        Submits a token transaction (contract qsdm/token/v1, see QSDM_20.md): create, transfer, mint, burn or renounce. signature is the sender's ML-DSA-87 signature over the signing digest of sender, nonce, fee_dust and payload, and the SHA-256 of public_key must equal sender. nonce must be the sender's current consensus account nonce (GET /mining/account returns it), fee_dust must be at least 100 (0.000001 CELL) from the activation height, the sender's CELL account must cover it, and it is burned (charged to the sender, credited to nobody). The node builds the transaction from the body (the canonical JSON payload, and the id qsdm20- followed by the hex signing digest) and checks it against its current state before the mempool takes it: the activation height (consensus_auth.qsdm20_active in GET /status), the field rules, the signature, the nonce, the fee and the token rules. A transaction that passes is still dropped from its block, with nothing charged, if an earlier transaction in the same block makes it invalid. Unknown JSON fields are refused. A browser may call this route only from an origin listed in the producer's QSDM_QSDM20_SUBMIT_ALLOWED_ORIGINS (exact origins, no credentials). Answers 503 until the token state and mempool are wired. A read-only follower node (QSDM_API_READ_ONLY=1) answers 503.
       operationId: submitQSDM20Transaction
       x-qsdm-access: public
       x-qsdm-follower: refused
@@ -2994,7 +2994,7 @@ paths:
         - QSDM-20
       summary: List QSDM-20 tokens, newest first
       description: |
-        Returns every token, by creation height descending and then token id ascending. Without limit, every token after cursor is returned; with limit, a page that has more after it ends with next_cursor, which the next request passes as cursor. Answers 503 until the token state is wired.
+        Returns tokens by creation height descending and then token id ascending, 200 per page unless limit says otherwise (at most 1000; a larger limit is clamped). A page that has more after it ends with next_cursor and has_more true; the next request passes next_cursor as cursor. Answers 503 until the token state is wired.
       operationId: listQSDM20Tokens
       x-qsdm-access: public
       parameters:
@@ -3007,7 +3007,7 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Page size, a positive integer. Without it every remaining token is returned.
+          description: Page size, a positive integer. Without it 200 items are returned; a value above 1000 is clamped to 1000.
           schema:
             type: integer
             minimum: 1
@@ -3132,7 +3132,7 @@ paths:
         - name: limit
           in: query
           required: false
-          description: Page size, a positive integer. Without it every remaining holder is returned.
+          description: Page size, a positive integer. Without it 200 items are returned; a value above 1000 is clamped to 1000.
           schema:
             type: integer
             minimum: 1
@@ -3184,7 +3184,7 @@ paths:
         - QSDM-20
       summary: List the QSDM-20 tokens an address holds
       description: |
-        Returns every token the address holds, by token id ascending; an address that holds none gets an empty list. Answers 503 until the token state is wired.
+        Returns the tokens the address holds, by token id ascending; an address that holds none gets an empty list. Paging works as for GET /qsdm20/tokens (200 per page by default, at most 1000); the cursor is the last token id of the previous page. Answers 503 until the token state is wired.
       operationId: getQSDM20Balances
       x-qsdm-access: public
       parameters:
@@ -3195,6 +3195,19 @@ paths:
           schema:
             type: string
             pattern: '^[0-9a-f]{64}$'
+        - name: cursor
+          in: query
+          required: false
+          description: next_cursor of the previous page (a token id).
+          schema:
+            type: string
+        - name: limit
+          in: query
+          required: false
+          description: Page size, a positive integer. Without it 200 items are returned; a value above 1000 is clamped to 1000.
+          schema:
+            type: integer
+            minimum: 1
       responses:
         '200':
           description: The address's token balances.
@@ -3208,7 +3221,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/QSDM20BalancesResponse'
         '400':
-          description: The address is not 64 lowercase hex characters.
+          description: The address is not 64 lowercase hex characters, limit is not a positive integer, or cursor is malformed.
           content:
             application/json:
               schema:
@@ -6959,8 +6972,10 @@ components:
           description: |
             First height at which QSDM-20 token transactions (contract
             qsdm/token/v1, see QSDM_20.md) are valid ([consensus]
-            qsdm20_activation_height or QSDM_QSDM20_ACTIVATION_HEIGHT); 0
-            means switched off, and every token transaction is refused.
+            qsdm20_activation_height or QSDM_QSDM20_ACTIVATION_HEIGHT). The
+            20261202 release compiles in 1400000 and uses it when the setting
+            is unset or 0; an older release reports 0, which means switched
+            off, and every token transaction is refused.
         qsdm20_active:
           type: boolean
           description: Whether the next block (chain tip + 1) accepts QSDM-20 token transactions.
@@ -9294,7 +9309,7 @@ components:
         fee_dust:
           type: integer
           format: int64
-          description: Fee in dust (1 CELL = 100,000,000 dust), burned; 0 is allowed.
+          description: Fee in dust (1 CELL = 100,000,000 dust), burned. At least 100 from the activation height.
         payload:
           $ref: '#/components/schemas/QSDM20Action'
         public_key:
@@ -9531,6 +9546,11 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/QSDM20Balance'
+        next_cursor:
+          type: string
+          description: Present when more balances follow; pass it as cursor.
+        has_more:
+          type: boolean
 
     ContractAbiParam:
       type: object
