@@ -204,6 +204,16 @@ are credited in the review log but carry no reward.
   program wallet holds a working balance that the owner refills from mined CELL
   within that total. If the pool runs out, the program pauses with notice on
   this page; reports already accepted keep their award.
+- **Monthly prizes.** On top of the rewards above, the three hunters who
+  received the most bounty CELL in a calendar month (UTC) get **1,000**,
+  **500** and **250 CELL**. The prizes are paid on days 1 to 10 of the next
+  month from the program wallet, out of the same 50,000 CELL pool. Ties share
+  places: hunters with equal bounty CELL in the month share the places they
+  span. Prizes do not count toward the next month's ranking. The public
+  [bounty board](https://qsdm.tech/bounty.html) shows every payout and prize,
+  and each one is posted to the QSDM Discord. A hunter is named on the board
+  and in the post only with their consent; otherwise the wallet address is
+  shown. The first prizes, for November 2026, were paid on 1 December 2026.
 - **Value.** CELL on the pilot network has no promised value, and the project
   does not sell or buy it. A reward is not an investment.
 - **Eligibility.** You must follow §2, be the first reporter (below), and not be
