@@ -166,35 +166,40 @@
           "address": "1a3ef4ccdd2b29a29e303727d461dca104cef2ab283148cc7ee04570b60c38e6",
           "tied": false,
           "places": [1],
-          "prizes": [1000]
+          "prizes": [1000],
+          "share_dust": 100000000000
         },
         {
           "rank": 2,
           "address": "5bce9888e495a8bb252b9e000f52947a9c9e885bdb8b6b6ef2ab0623c60b37d7",
           "tied": false,
           "places": [2],
-          "prizes": [500]
+          "prizes": [500],
+          "share_dust": 50000000000
         },
         {
           "rank": 3,
           "address": "d0531ca83438e1df6b6e4ca3ac1ee20d302adb0b5f9c2c58dd0a5b4f9bb32c0e",
           "tied": false,
           "places": [3],
-          "prizes": [250]
+          "prizes": [250],
+          "share_dust": 25000000000
         },
         {
           "rank": 4,
           "address": "8d44fb69e9cddd8de539becbeadf4a157b03b27accd0d8caba6f16d345832640",
           "tied": false,
           "places": [4],
-          "prizes": []
+          "prizes": [],
+          "share_dust": 0
         },
         {
           "rank": 5,
           "address": "3d8677547c80700710341b466a173136b39c589590a019f098e4116c3c9c665e",
           "tied": false,
           "places": [5],
-          "prizes": []
+          "prizes": [],
+          "share_dust": 0
         }
       ],
       "alltime": [
@@ -299,28 +304,32 @@
           "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
           "tied": true,
           "places": [1, 2],
-          "prizes": [1000, 500]
+          "prizes": [1000, 500],
+          "share_dust": 75000000000
         },
         {
           "rank": 1,
           "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
           "tied": true,
           "places": [1, 2],
-          "prizes": [1000, 500]
+          "prizes": [1000, 500],
+          "share_dust": 75000000000
         },
         {
           "rank": 3,
           "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
           "tied": false,
           "places": [3],
-          "prizes": [250]
+          "prizes": [250],
+          "share_dust": 25000000000
         },
         {
           "rank": 4,
           "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
           "tied": false,
           "places": [4],
-          "prizes": []
+          "prizes": [],
+          "share_dust": 0
         }
       ],
       "alltime": [
@@ -413,35 +422,40 @@
           "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
           "tied": false,
           "places": [1],
-          "prizes": [1000]
+          "prizes": [1000],
+          "share_dust": 100000000000
         },
         {
           "rank": 2,
           "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
           "tied": false,
           "places": [2],
-          "prizes": [500]
+          "prizes": [500],
+          "share_dust": 50000000000
         },
         {
           "rank": 3,
           "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
           "tied": true,
           "places": [3, 4],
-          "prizes": [250]
+          "prizes": [250],
+          "share_dust": 12500000000
         },
         {
           "rank": 3,
           "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
           "tied": true,
           "places": [3, 4],
-          "prizes": [250]
+          "prizes": [250],
+          "share_dust": 12500000000
         },
         {
           "rank": 5,
           "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005",
           "tied": false,
           "places": [5],
-          "prizes": []
+          "prizes": [],
+          "share_dust": 0
         }
       ],
       "alltime": [
@@ -528,35 +542,40 @@
           "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
           "tied": false,
           "places": [1],
-          "prizes": [1000]
+          "prizes": [1000],
+          "share_dust": 100000000000
         },
         {
           "rank": 2,
           "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
           "tied": true,
           "places": [2, 3, 4],
-          "prizes": [500, 250]
+          "prizes": [500, 250],
+          "share_dust": 25000000000
         },
         {
           "rank": 2,
           "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
           "tied": true,
           "places": [2, 3, 4],
-          "prizes": [500, 250]
+          "prizes": [500, 250],
+          "share_dust": 25000000000
         },
         {
           "rank": 2,
           "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
           "tied": true,
           "places": [2, 3, 4],
-          "prizes": [500, 250]
+          "prizes": [500, 250],
+          "share_dust": 25000000000
         },
         {
           "rank": 5,
           "address": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee0005",
           "tied": false,
           "places": [5],
-          "prizes": []
+          "prizes": [],
+          "share_dust": 0
         }
       ],
       "alltime": [
@@ -643,14 +662,16 @@
           "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
           "tied": true,
           "places": [1, 2],
-          "prizes": [1000, 500]
+          "prizes": [1000, 500],
+          "share_dust": 75000000000
         },
         {
           "rank": 1,
           "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
           "tied": true,
           "places": [1, 2],
-          "prizes": [1000, 500]
+          "prizes": [1000, 500],
+          "share_dust": 75000000000
         }
       ],
       "alltime": [
@@ -665,6 +686,114 @@
         {
           "rank": 2,
           "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003"
+        }
+      ]
+    },
+    {
+      "name": "a three-way tie for 1st splits 1,000 + 500 + 250 equally; the remainder dust stays in the fund",
+      "now": "2026-12-20T00:00:00Z",
+      "payouts": [
+        {
+          "tx": "tx-tie-021",
+          "block": 1260021,
+          "time": "2026-12-06T00:00:00Z",
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "amount_cell": 400,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-022",
+          "block": 1260022,
+          "time": "2026-12-02T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 250,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-023",
+          "block": 1260023,
+          "time": "2026-12-09T00:00:00Z",
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "amount_cell": 150,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-024",
+          "block": 1260024,
+          "time": "2026-12-04T00:00:00Z",
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "amount_cell": 400,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        },
+        {
+          "tx": "tx-tie-025",
+          "block": 1260025,
+          "time": "2026-12-01T00:00:00Z",
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "amount_cell": 100,
+          "kind": "bounty",
+          "hunter": null,
+          "advisory": null
+        }
+      ],
+      "month": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001",
+          "tied": true,
+          "places": [1, 2, 3],
+          "prizes": [1000, 500, 250],
+          "share_dust": 58333333333
+        },
+        {
+          "rank": 1,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002",
+          "tied": true,
+          "places": [1, 2, 3],
+          "prizes": [1000, 500, 250],
+          "share_dust": 58333333333
+        },
+        {
+          "rank": 1,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003",
+          "tied": true,
+          "places": [1, 2, 3],
+          "prizes": [1000, 500, 250],
+          "share_dust": 58333333333
+        },
+        {
+          "rank": 4,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004",
+          "tied": false,
+          "places": [4],
+          "prizes": [],
+          "share_dust": 0
+        }
+      ],
+      "alltime": [
+        {
+          "rank": 1,
+          "address": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa0001"
+        },
+        {
+          "rank": 1,
+          "address": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb0002"
+        },
+        {
+          "rank": 1,
+          "address": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc0003"
+        },
+        {
+          "rank": 4,
+          "address": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd0004"
         }
       ]
     }
