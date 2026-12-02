@@ -427,7 +427,11 @@ func TestHL1HookFamilyAuditMetric(t *testing.T) {
 		hl1Heartbeat(1),
 		{ID: "solo-reward-2-x", Sender: funder, Recipient: "m", ContractID: chain.MiningRewardContractID, Amount: 1},
 		{ID: "wt-1", Sender: "a", Recipient: "b", ContractID: chain.WalletTransferContractID, Amount: 1},
+		// HL2 edge: a committed task action (catalog-register, fund,
+		// pooled settlement, ...) must not latch the canary FREEZE.
+		{ID: "task-1", Sender: "a", ContractID: chain.TaskContractID},
 	}
+	task := &mempool.Tx{ID: "task-2", Sender: "a", ContractID: chain.TaskContractID}
 	for _, tc := range []struct {
 		name   string
 		canary bool
@@ -439,6 +443,8 @@ func TestHL1HookFamilyAuditMetric(t *testing.T) {
 		{"allowed families", true, true, ok, 0, false},
 		{"stream, enrollment and plain transfer, canary", true, true, append(append([]*mempool.Tx{}, ok...), stream, enroll, transfer), 3, true},
 		{"stream, Stage A", false, true, []*mempool.Tx{hl1Heartbeat(1), stream}, 1, false},
+		{"task action only, canary", true, true, []*mempool.Tx{hl1Heartbeat(1), task}, 0, false},
+		{"task action beside a stream, canary", true, true, []*mempool.Tx{hl1Heartbeat(1), task, stream}, 1, true},
 		{"non-local block is not audited", false, false, []*mempool.Tx{stream}, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

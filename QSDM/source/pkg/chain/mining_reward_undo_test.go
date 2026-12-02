@@ -1,11 +1,11 @@
 package chain
 
-// A mining reward undoes its bond accrual instead of copying the whole
-// enrollment registry to undo a failure (mining_reward.go). These tests run the
-// old code (copied below as the reference) and the new code side by side on
-// random reward sequences and require the same error, the same accounts and
-// enrollment records and the same state roots after every step; and they time
-// both.
+// rc1120 T2: a mining reward no longer copies the whole enrollment registry to
+// undo a failure (mining_reward.go). These tests run the old code (rc1119,
+// copied below as the reference) and the new code side by side on random
+// reward sequences and require the same error, the same credited amount, the
+// same accounts and enrollment records and the same state roots after every
+// step; and they time both.
 
 import (
 	"errors"
@@ -23,46 +23,46 @@ import (
 	"github.com/blackbeardONE/QSDM/pkg/mining/enrollment"
 )
 
-// legacyApplyMiningRewardTx is EnrollmentApplier.ApplyMiningRewardTx as it
-// was before the undo, unchanged apart from its name: it copies the whole
-// registry before the accrual and restores the copy on every failure after it.
-func legacyApplyMiningRewardTx(a *EnrollmentApplier, tx *mempool.Tx) error {
+// legacyApplyMiningRewardRC1119 is rc1119's EnrollmentApplier.applyMiningReward
+// (hl2-rc1119 3700d36, mining_reward.go:47-100), unchanged apart from its name:
+// it copies the whole registry before the accrual and restores the copy on
+// every failure after it.
+func legacyApplyMiningRewardRC1119(a *EnrollmentApplier, tx *mempool.Tx, height uint64, atHeight bool) (float64, error) {
 	if a == nil || a.Accounts == nil || a.State == nil {
-		return errors.New("chain: mining reward enrollment state is not wired")
+		return 0, errors.New("chain: mining reward enrollment state is not wired")
 	}
 	if tx == nil {
-		return errors.New("chain: nil mining reward tx")
+		return 0, errors.New("chain: nil mining reward tx")
 	}
 	if tx.ContractID != MiningRewardContractID || tx.Sender != MiningRewardFunderAddress {
-		return fmt.Errorf("chain: invalid mining reward contract or sender")
+		return 0, fmt.Errorf("chain: invalid mining reward contract or sender")
 	}
 	if tx.Fee != 0 || tx.Amount <= 0 || tx.Recipient == "" {
-		return fmt.Errorf("chain: invalid mining reward shape")
+		return 0, fmt.Errorf("chain: invalid mining reward shape")
 	}
 
 	cloneable, ok := a.State.(enrollment.CloneableState)
 	if !ok {
-		return errors.New("chain: mining reward requires cloneable enrollment state")
+		return 0, errors.New("chain: mining reward requires cloneable enrollment state")
 	}
 	before := cloneable.Clone()
 	rewardDust := balanceToDust(tx.Amount)
-	// A PULSE escrow reward belongs to its member: any deferred bond is the
-	// member's, and a pooled reward must never fill one (the escrow account
-	// would then hold less than the proofs it records), so the producer pools
-	// only members without an outstanding bond and this refuses otherwise.
 	bondOwner := tx.Recipient
 	_, member, escrow := ParsePulseEscrow(tx.Recipient)
 	if escrow {
 		bondOwner = member
 	}
+	if atHeight && NetworkRewardsActiveAt(height) {
+		return legacyApplySplitRewardRC1119(a, tx, height, cloneable, before, bondOwner, escrow)
+	}
 	lockedDust := a.State.AccrueBondFromReward(bondOwner, rewardDust)
 	if lockedDust > rewardDust {
 		_ = cloneable.Restore(before)
-		return errors.New("chain: enrollment locked more than the protocol reward")
+		return 0, errors.New("chain: enrollment locked more than the protocol reward")
 	}
 	if escrow && lockedDust > 0 {
 		_ = cloneable.Restore(before)
-		return ErrPulseBondLocked
+		return 0, ErrPulseBondLocked
 	}
 	liquidAmount := tx.Amount - dustToBalance(lockedDust)
 	if liquidAmount < 0 {
@@ -70,11 +70,53 @@ func legacyApplyMiningRewardTx(a *EnrollmentApplier, tx *mempool.Tx) error {
 	}
 	if err := a.Accounts.ApplyProtocolReward(tx, liquidAmount); err != nil {
 		if restoreErr := cloneable.Restore(before); restoreErr != nil {
-			return fmt.Errorf("chain: apply mining reward: %v (enrollment rollback failed: %w)", err, restoreErr)
+			return 0, fmt.Errorf("chain: apply mining reward: %v (enrollment rollback failed: %w)", err, restoreErr)
 		}
-		return fmt.Errorf("chain: apply mining reward: %w", err)
+		return 0, fmt.Errorf("chain: apply mining reward: %w", err)
 	}
-	return nil
+	return liquidAmount, nil
+}
+
+// legacyApplySplitRewardRC1119 is rc1119's applySplitReward (mining_reward.go
+// :107-150), unchanged apart from its name.
+func legacyApplySplitRewardRC1119(a *EnrollmentApplier, tx *mempool.Tx, height uint64,
+	cloneable enrollment.CloneableState, before enrollment.CloneableState, bondOwner string, escrow bool) (float64, error) {
+	cfg, _ := NetworkRewards()
+	var securityDust uint64
+	if acc, ok := a.Accounts.Get(cfg.SecurityFund); ok && acc != nil {
+		securityDust = balanceToDust(acc.Balance)
+	}
+	split, cfg, _ := rewardSplitFor(height, rewardDustOf(tx.Amount), securityDust)
+	lockedDust := a.State.AccrueBondFromReward(bondOwner, split.Miner)
+	if lockedDust > split.Miner {
+		_ = cloneable.Restore(before)
+		return 0, errors.New("chain: enrollment locked more than the miner's share of the protocol reward")
+	}
+	if escrow && lockedDust > 0 {
+		_ = cloneable.Restore(before)
+		return 0, ErrPulseBondLocked
+	}
+	held := split.Ops + split.Play + split.Security + lockedDust
+	credits := []ProtocolCredit{
+		{Address: cfg.OpsFund, Amount: dustToBalance(split.Ops)},
+		{Address: cfg.PlayFund, Amount: dustToBalance(split.Play)},
+		{Address: cfg.SecurityFund, Amount: dustToBalance(split.Security)},
+	}
+	if escrow && split.SecurityToMiner > 0 {
+		held += split.SecurityToMiner
+		credits = append(credits, ProtocolCredit{Address: bondOwner, Amount: dustToBalance(split.SecurityToMiner)})
+	}
+	liquidAmount := tx.Amount - dustToBalance(held)
+	if liquidAmount < 0 {
+		liquidAmount = 0
+	}
+	if err := a.Accounts.ApplyProtocolRewardSplit(tx, liquidAmount, credits); err != nil {
+		if restoreErr := cloneable.Restore(before); restoreErr != nil {
+			return 0, fmt.Errorf("chain: apply mining reward: %v (enrollment rollback failed: %w)", err, restoreErr)
+		}
+		return 0, fmt.Errorf("chain: apply mining reward: %w", err)
+	}
+	return liquidAmount, nil
 }
 
 // rewardWorld is one copy of the state the differential test drives.
@@ -91,13 +133,23 @@ func newRewardWorld(legacy bool) *rewardWorld {
 	return &rewardWorld{accounts: accounts, state: state, ea: NewEnrollmentApplier(accounts, state), legacy: legacy}
 }
 
-// apply is ApplyMiningRewardTx: the old one in the legacy world, the new one
-// otherwise.
-func (w *rewardWorld) apply(tx *mempool.Tx) error {
+// apply is applyMiningReward (mode 0: ApplyMiningRewardTx, never split; 1:
+// ApplyMiningRewardTxAt; 2: ApplyMiningRewardTxAtCredited, both split from the
+// network-rewards height). The two At forms are one call; mode 0 goes through
+// the public wrapper so the wrapper is covered too.
+func (w *rewardWorld) apply(tx *mempool.Tx, h uint64, mode int) (float64, error) {
 	if w.legacy {
-		return legacyApplyMiningRewardTx(w.ea, tx)
+		return legacyApplyMiningRewardRC1119(w.ea, tx, h, mode != 0)
 	}
-	return w.ea.ApplyMiningRewardTx(tx)
+	switch mode {
+	case 0:
+		err := w.ea.ApplyMiningRewardTx(tx)
+		return math.NaN(), err
+	case 1:
+		err := w.ea.ApplyMiningRewardTxAt(tx, h)
+		return math.NaN(), err
+	}
+	return w.ea.ApplyMiningRewardTxAtCredited(tx, h)
 }
 
 // sameRewardWorlds fails unless the two copies hold exactly the same state.
@@ -177,8 +229,24 @@ type rewardDiffStats struct {
 	samples        map[string]bool
 }
 
+const (
+	rwOps      = "0101010101010101010101010101010101010101010101010101010101010101"
+	rwPlay     = "0202020202020202020202020202020202020202020202020202020202020202"
+	rwSecurity = "0303030303030303030303030303030303030303030303030303030303030303"
+)
+
 func runRewardDifferential(t *testing.T, seed int64, steps int, cov *rewardDiffStats) {
 	rng := rand.New(rand.NewSource(seed))
+	prevNR, _ := NetworkRewards()
+	t.Cleanup(func() { _ = SetNetworkRewards(prevNR) })
+	nrHeight := uint64(0)
+	if seed%4 != 0 { // most seeds cross the network-rewards height; every fourth never reaches one
+		nrHeight = uint64(40 + rng.Intn(120))
+	}
+	if err := SetNetworkRewards(NetworkRewardsConfig{ActivationHeight: nrHeight, OpsFund: rwOps, PlayFund: rwPlay,
+		SecurityFund: rwSecurity}); err != nil {
+		t.Fatal(err)
+	}
 
 	oldW, newW := newRewardWorld(true), newRewardWorld(false)
 	worlds := []*rewardWorld{oldW, newW}
@@ -289,16 +357,27 @@ func runRewardDifferential(t *testing.T, seed int64, steps int, cov *rewardDiffS
 			}
 			tx := &mempool.Tx{ID: fmt.Sprintf("rw-%d-%d", seed, i), Sender: MiningRewardFunderAddress, Recipient: to,
 				Amount: amount, Nonce: nonce, ContractID: MiningRewardContractID}
+			mode := rng.Intn(3)
 			owes := oldW.state.OwesDeferredBond(bondOwner)
 			recordsBefore := rewardRecords(newW.state, nodeIDs)
 			accrue := balanceToDust(tx.Amount)
-			errOld := oldW.apply(tx)
-			errNew := newW.apply(tx)
+			if mode != 0 && NetworkRewardsActiveAt(h) {
+				var securityDust uint64
+				if sec, ok := oldW.accounts.Get(rwSecurity); ok {
+					securityDust = balanceToDust(sec.Balance)
+				}
+				accrue = SplitRewardDust(rewardDustOf(tx.Amount), securityDust >= SecurityFundCeilingDust).Miner
+			}
+			gotOld, errOld := oldW.apply(tx, h, mode)
+			gotNew, errNew := newW.apply(tx, h, mode)
 			if (errOld == nil) != (errNew == nil) || (errOld != nil && errOld.Error() != errNew.Error()) {
 				t.Fatalf("%s: errors differ: old %v, new %v", step, errOld, errNew)
 			}
 			if errOld != nil && (errors.Is(errOld, ErrPulseBondLocked) != errors.Is(errNew, ErrPulseBondLocked)) {
 				t.Fatalf("%s: error classes differ: old %v, new %v", step, errOld, errNew)
+			}
+			if mode == 2 && math.Float64bits(gotOld) != math.Float64bits(gotNew) {
+				t.Fatalf("%s: credited %v (old) vs %v (new)", step, gotOld, gotNew)
 			}
 			sameRewardWorlds(t, step, oldW, newW, nodeIDs)
 			want := recordsBefore // a refused reward changes no record
@@ -309,6 +388,9 @@ func runRewardDifferential(t *testing.T, seed int64, steps int, cov *rewardDiffS
 				t.Fatalf("%s: records differ from the accrual rule (err %v)", step, errNew)
 			}
 			kind := "reward"
+			if NetworkRewardsActiveAt(h) && mode != 0 {
+				kind = "split reward"
+			}
 			if errOld == nil {
 				cov.ok[kind]++
 				if owes {
@@ -341,8 +423,9 @@ func runRewardDifferential(t *testing.T, seed int64, steps int, cov *rewardDiffS
 			default:
 				tx.Sender = owners[0]
 			}
-			errOld := oldW.apply(tx)
-			errNew := newW.apply(tx)
+			mode := rng.Intn(3)
+			_, errOld := oldW.apply(tx, h, mode)
+			_, errNew := newW.apply(tx, h, mode)
 			if errOld == nil || errNew == nil || errOld.Error() != errNew.Error() {
 				t.Fatalf("%s: malformed reward: old %v, new %v", step, errOld, errNew)
 			}
@@ -380,6 +463,18 @@ func runRewardDifferential(t *testing.T, seed int64, steps int, cov *rewardDiffS
 			if (errOld == nil) != (errNew == nil) {
 				t.Fatalf("%s: unenroll: old %v, new %v", step, errOld, errNew)
 			}
+		case r < 90: // the Security fund reaches its ceiling, or drops below it
+			sec, _ := oldW.accounts.Get(rwSecurity)
+			for _, w := range worlds {
+				if sec != nil && balanceToDust(sec.Balance) >= SecurityFundCeilingDust {
+					if err := w.accounts.Debit(rwSecurity, sec.Balance/2); err != nil {
+						t.Fatalf("%s: security debit: %v", step, err)
+					}
+				} else {
+					w.accounts.Credit(rwSecurity, float64(SecurityFundCeilingDust/dustPerCELL))
+				}
+			}
+			sameRewardWorlds(t, step, oldW, newW, nodeIDs)
 		default: // blocks pass
 			h += uint64(1 + rng.Intn(12))
 		}
@@ -398,9 +493,9 @@ func TestMiningRewardUndoMatchesWholeRegistryCopy(t *testing.T) {
 		cov.ok, cov.failed, cov.filledOK, cov.filledThenFail, cov.escrowRefused)
 	t.Logf("failures, e.g.: %v", cov.samples)
 	// Floors well under what the runs reach, so the test cannot pass while
-	// skipping a path: rewards applied and refused, and each undo
+	// skipping a path: both reward forms applied and refused, and each undo
 	// (an account failure after a fill, an escrow refusal after a fill).
-	for kind, min := range map[string]int{"reward": 100} {
+	for kind, min := range map[string]int{"reward": 100, "split reward": 40} {
 		if cov.ok[kind] < min || cov.failed[kind] < min/4 {
 			t.Fatalf("%s: %d applied, %d failed: the sequences must exercise both", kind, cov.ok[kind], cov.failed[kind])
 		}
@@ -468,8 +563,8 @@ func BenchmarkMiningReward_Registry10kFillThenFail(b *testing.B) {
 }
 
 // overLockState reports more locked than it was given, which
-// enrollment.InMemoryState never does, so the "locked more than the reward"
-// refusal runs: it must undo the accrual it made.
+// enrollment.InMemoryState never does, so the two "locked more than the
+// reward" refusals run: each must undo the accrual it made.
 type overLockState struct{ *enrollment.InMemoryState }
 
 func (s overLockState) AccrueBondFromRewardUndoable(owner string, dust uint64) (uint64, enrollment.BondAccrualUndo) {
@@ -492,6 +587,11 @@ func deferredRewardState(t *testing.T) *enrollment.InMemoryState {
 }
 
 func TestMiningRewardUndo_OverLockIsUndone(t *testing.T) {
+	prevNR, _ := NetworkRewards()
+	t.Cleanup(func() { _ = SetNetworkRewards(prevNR) })
+	if err := SetNetworkRewards(NetworkRewardsConfig{ActivationHeight: 100, OpsFund: rwOps, PlayFund: rwPlay, SecurityFund: rwSecurity}); err != nil {
+		t.Fatal(err)
+	}
 	for _, c := range []struct {
 		name  string
 		apply func(*EnrollmentApplier, *mempool.Tx) error
@@ -499,6 +599,8 @@ func TestMiningRewardUndo_OverLockIsUndone(t *testing.T) {
 	}{
 		{"reward", func(ea *EnrollmentApplier, tx *mempool.Tx) error { return ea.ApplyMiningRewardTx(tx) },
 			"chain: enrollment locked more than the protocol reward"},
+		{"split reward", func(ea *EnrollmentApplier, tx *mempool.Tx) error { return ea.ApplyMiningRewardTxAt(tx, 100) },
+			"chain: enrollment locked more than the miner's share of the protocol reward"},
 	} {
 		state := deferredRewardState(t)
 		accounts := NewAccountStore()

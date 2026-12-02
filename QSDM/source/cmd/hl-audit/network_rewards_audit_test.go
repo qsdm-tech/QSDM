@@ -91,6 +91,7 @@ func span(from, n uint64) []uint64 {
 // From the activation height a 4.56 CELL block is within the schedule; without
 // the setting the same block is above the old schedule, with a hint.
 func TestNetworkRewardsAuditSchedule(t *testing.T) {
+	requireHLSQLite(t)
 	setAuditNetworkRewards(t, 5)
 	f, c := nrEpochFixture(t, 100, []uint64{3, 4, 5, 6}, 8)
 	if got := legacymining.DefaultRewardCell(6); math.Abs(got-4.56) > 1e-12 {
@@ -122,6 +123,7 @@ func TestNetworkRewardsAuditSchedule(t *testing.T) {
 // (13.68 gross, 11.628 counted) pass, four (15.504 counted) fail. Counting the
 // gross amount would fail the three.
 func TestNetworkRewardsAuditOwnerCapCountsMinerShare(t *testing.T) {
+	requireHLSQLite(t)
 	setAuditNetworkRewards(t, 2)
 	limit := 4 + 2*4.56*(1+legacymining.RewardSumSlack)
 	if !(3*4.56 > limit && 3*0.85*4.56 <= limit && 4*0.85*4.56 > limit) {
@@ -146,6 +148,7 @@ func TestNetworkRewardsAuditOwnerCapCountsMinerShare(t *testing.T) {
 // in an owner epoch, so 518 rewards of 4.56 (2,362.08 gross, about 2,000/0.85
 // plus the two-reward slack) pass and 519 fail.
 func TestNetworkRewardsAuditOwnerCapLiveNumbers(t *testing.T) {
+	requireHLSQLite(t)
 	setAuditNetworkRewards(t, 2)
 	limit := 2000 + 2*4.56*(1+legacymining.RewardSumSlack)
 	if !(518*0.85*4.56 <= limit && 519*0.85*4.56 > limit) {
@@ -163,6 +166,7 @@ func TestNetworkRewardsAuditOwnerCapLiveNumbers(t *testing.T) {
 
 // Without the setting nothing changes: a 3.56 schedule and the gross cap.
 func TestNetworkRewardsAuditOffUnchanged(t *testing.T) {
+	requireHLSQLite(t)
 	offAuditNetworkRewards(t)
 	f, c := nrEpochFixture(t, 4, []uint64{3, 4, 5}, 8) // three 3.565 rewards = 10.69 <= 4 + 2*3.565
 	r := f.audit(func(o *Options) { o.CanaryConfig = c.data })
@@ -179,6 +183,7 @@ func TestNetworkRewardsAuditOffUnchanged(t *testing.T) {
 // the summary and the report carry the fingerprint, a bad setting exits 2, and
 // the setting does not outlive the run.
 func TestRunCLINetworkRewards(t *testing.T) {
+	requireHLSQLite(t)
 	for _, k := range []string{"QSDM_NETWORK_REWARDS_ACTIVATION_HEIGHT", "QSDM_NETWORK_REWARDS_OPS_FUND",
 		"QSDM_NETWORK_REWARDS_PLAY_FUND", "QSDM_NETWORK_REWARDS_SECURITY_FUND"} {
 		t.Setenv(k, "")
@@ -312,6 +317,7 @@ func TestRunCLINetworkRewards(t *testing.T) {
 // default file is read without the flag and "none" reads none; a bad height,
 // a height without the funds or an unreadable file exits 2.
 func TestRunCLINetworkRewardsCoreEnv(t *testing.T) {
+	requireHLSQLite(t)
 	for _, k := range []string{"QSDM_NETWORK_REWARDS_ACTIVATION_HEIGHT", "QSDM_NETWORK_REWARDS_OPS_FUND",
 		"QSDM_NETWORK_REWARDS_PLAY_FUND", "QSDM_NETWORK_REWARDS_SECURITY_FUND"} {
 		t.Setenv(k, "")

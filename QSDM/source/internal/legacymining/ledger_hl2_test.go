@@ -170,6 +170,7 @@ func TestLedgerV2InvariantsThreeAddresses(t *testing.T) {
 		{"I7 enrollment tx", func(f *fix) {
 			f.txs = append(f.txs, &mempool.Tx{ID: "e", Sender: ltMinerC, Nonce: 0, ContractID: enrollment.ContractID})
 		}, CauseTxFamily, []string{enrollment.ContractID}, []string{"invariant:I"}},
+		{"I7 task actions are clean", func(f *fix) { f.txs = append(f.txs, ltTaskTxs(f.h)...) }, "", nil, nil},
 		{"MarkPaid I/O", func(f *fix) { f.h.s.err = errors.New("disk I/O error") },
 			CauseMarkPaidIO + ":disk I/O error", []string{"mark paid"}, []string{"invariant:I"}},
 	}

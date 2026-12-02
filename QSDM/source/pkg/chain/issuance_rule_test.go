@@ -401,3 +401,30 @@ func BenchmarkCheckBlockIssuance(b *testing.B) {
 		})
 	}
 }
+
+// From the network-rewards height the bound is 4.56 CELL; a PULSE escrow
+// reward counts its gross amount like any reward.
+func TestIssuanceRule_FollowsTheNetworkRewardsSchedule(t *testing.T) {
+	setNetworkRewardsForTest(t, 100)
+	setIssuanceRuleForTest(t, 50)
+	escrow := PulseEscrowAddress(strings.Repeat("ab", 32), "member")
+	for _, c := range []struct {
+		h   uint64
+		amt float64
+		ok  bool
+	}{
+		{99, scheduleCell, true}, {99, 4.56, false},
+		{100, 4.56, true}, {100, 4.56 + 1e-8, false}, {5_000_000, 4.56, true},
+	} {
+		err := CheckBlockIssuance(blockOf(c.h, funderReward(0, "m", c.amt)))
+		if (err == nil) != c.ok {
+			t.Errorf("h=%d amount %v: got %v, want ok=%v", c.h, c.amt, err, c.ok)
+		}
+	}
+	if err := CheckBlockIssuance(blockOf(100, funderReward(0, "m", 2.28), funderReward(1, escrow, 2.28))); err != nil {
+		t.Fatalf("solo + pooled = 4.56: %v", err)
+	}
+	if err := CheckBlockIssuance(blockOf(100, funderReward(0, "m", 2.28), funderReward(1, escrow, 2.29))); !errors.Is(err, ErrIssuanceRule) {
+		t.Fatalf("solo + pooled above 4.56: %v", err)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -201,6 +202,8 @@ type ledgerHarness struct {
 	cell     float64 // RewardCell at every height; 0 means DefaultRewardCell
 	n        int     // records created
 	beforeH8 func()  // runs once between the block's apply and H8
+	// tasks applies TaskContractID txs (HL2 edge); lazily created.
+	tasks *chain.TaskStateStore
 }
 
 func newLedgerHarnessRaw(t *testing.T, allowed ...string) *ledgerHarness {
@@ -358,6 +361,11 @@ func (h *ledgerHarness) seal(local bool, txs ...*mempool.Tx) (*chain.Block, erro
 			err = h.accts.ApplyProtocolReward(tx, tx.Amount)
 		case "", chain.WalletTransferContractID:
 			err = h.accts.ApplyTx(tx)
+		case chain.TaskContractID:
+			if h.tasks == nil {
+				h.tasks = chain.NewTaskStateStore()
+			}
+			err = h.tasks.ApplyEconomicTxAtHeight(tx, h.accts, h.height+1)
 		}
 		if err == nil {
 			included = append(included, tx)
@@ -885,6 +893,10 @@ func TestLedgerInvariants(t *testing.T) {
 		{"I7 enrollment tx", func(f *fix) {
 			f.txs = append(f.txs, &mempool.Tx{ID: "e", Sender: ltMinerC, Nonce: 0, ContractID: enrollment.ContractID})
 		}, CauseTxFamily, []string{enrollment.ContractID}, []string{"invariant:I"}},
+		{"I7 task actions are clean", func(f *fix) { f.txs = append(f.txs, ltTaskTxs(f.h)...) }, "", nil, nil},
+		{"I7 stream tx still freezes", func(f *fix) {
+			f.txs = append(f.txs, &mempool.Tx{ID: "s", Sender: ltMinerC, Recipient: ltMinerB, Nonce: 0, ContractID: chain.StreamContractID})
+		}, CauseTxFamily, []string{chain.StreamContractID}, []string{"invariant:I"}},
 		{"MarkPaid I/O", func(f *fix) { f.h.s.err = errors.New("disk I/O error") },
 			CauseMarkPaidIO + ":disk I/O error", []string{"mark paid"}, []string{"invariant:I"}},
 	}
@@ -1112,19 +1124,20 @@ func TestLedgerReplayFunder(t *testing.T) {
 }
 
 // I7 (§6.4) in every mode: only funder heartbeats, funder rewards, signed
-// wallet transfers and signed task actions may appear in a local
-// block.
+// wallet transfers and (HL2 edge) task actions may appear in a local block.
 func TestLedgerAuditTxFamilies(t *testing.T) {
 	ok := []*mempool.Tx{
 		{ID: "hb", Sender: ltFunder, Recipient: ltFunder, Nonce: 3},
 		{ID: "rw", Sender: ltFunder, Recipient: ltMinerA, Amount: 1, ContractID: chain.MiningRewardContractID},
 		{ID: "wt", Sender: ltMinerA, Recipient: ltMinerB, Amount: 1, ContractID: chain.WalletTransferContractID},
-		{ID: "task", Sender: ltMinerA, ContractID: chain.TaskContractID}, // the public task route seals these
+		{ID: "task", Sender: ltMinerA, ContractID: chain.TaskContractID},
 	}
 	bad := []*mempool.Tx{
 		{ID: "stream", Sender: ltMinerA, Recipient: ltMinerB, ContractID: chain.StreamContractID},
 		{ID: "enroll", Sender: ltMinerA, ContractID: enrollment.ContractID},
 		{ID: "enroll2", Sender: ltMinerA, ContractID: enrollment.SignedContractID},
+		{ID: "task-like", Sender: ltMinerA, ContractID: chain.TaskContractID + "x"},
+		{ID: "task-case", Sender: ltMinerA, ContractID: "QSDM/tasks/v1"},
 		{ID: "plain", Sender: ltMinerA, Recipient: ltMinerB, Amount: 1},
 		{ID: "to-funder", Sender: ltMinerA, Recipient: ltFunder},
 		{ID: "funder-out", Sender: ltFunder, Recipient: ltMinerA},
@@ -1474,4 +1487,26 @@ func TestLedgerRaceSubmitAndTick(t *testing.T) {
 	if tot := h.l.Totals(); tot.Proofs != uint64(accepted) {
 		t.Errorf("proofs %d", tot.Proofs)
 	}
+}
+
+// ltTaskTxs returns real, applying qsdm/tasks/v1 txs from a funded non-funder
+// wallet (HL2 edge): a stake, a fund and a start. They debit only ltMinerC,
+// bump only its nonce, and leave the funder, the reward txs and the ledger's
+// accounting untouched, so a block that carries them is clean under I1-I7.
+func ltTaskTxs(h *ledgerHarness) []*mempool.Tx {
+	h.t.Helper()
+	sender := ltMinerC
+	h.accts.Credit(sender, 10)
+	acc, _ := h.accts.Get(sender)
+	mk := func(i int, action string, amount float64) *mempool.Tx {
+		id := fmt.Sprintf("task-%s-%d", action, i)
+		payload, err := json.Marshal(chain.TaskAction{ID: id, Sender: sender, TaskID: "qsdm-edge-worker",
+			Action: action, Amount: amount, Nonce: acc.Nonce + uint64(i), Timestamp: "2026-10-12T00:00:00Z"})
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		return &mempool.Tx{ID: id, Sender: sender, Amount: amount, Nonce: acc.Nonce + uint64(i),
+			Payload: payload, ContractID: chain.TaskContractID}
+	}
+	return []*mempool.Tx{mk(0, "stake", 1), mk(1, "fund", 2), mk(2, "start", 0)}
 }
