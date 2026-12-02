@@ -7,6 +7,9 @@ import (
 	"flag"
 	"fmt"
 	"os"
+
+	"github.com/blackbeardONE/QSDM/pkg/chain"
+	"github.com/blackbeardONE/QSDM/pkg/config"
 )
 
 func main() {
@@ -22,7 +25,24 @@ func main() {
 	flag.Uint64Var(&opts.MinNoticeBlocks, "minimum-notice-blocks", defaultNoticeBlocks, "Minimum blocks between the snapshot tip and a candidate height.")
 	flag.StringVar(&outPath, "out", "", "Write the JSON manifest to this new file instead of stdout.")
 	flag.BoolVar(&allowBlocked, "allow-blocked", false, "Return exit code 0 after writing a blocked manifest (exploratory analysis only).")
+	var coreConfig string
+	flag.StringVar(&coreConfig, "core-config", "", "The core's config file: its [consensus] network_rewards_* keys (QSDM_NETWORK_REWARDS_* override them, as for the core) set the reward schedule blocks are checked against; with none of the four set anywhere, the values published with this release apply, as in the core.")
 	flag.Parse()
+
+	nr, published, err := networkRewardsSetting(coreConfig, os.Getenv)
+	if err == nil {
+		err = chain.SetNetworkRewards(nr)
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "qsdm-ledger-fork-plan: network rewards: %v\n", err)
+		os.Exit(1)
+	}
+	which := "the values published with this release"
+	if !published {
+		which = "NOT the values published with this release"
+	}
+	fmt.Fprintf(os.Stderr, "qsdm-ledger-fork-plan: network rewards from height %d, fingerprint %s, %s\n",
+		nr.ActivationHeight, chain.NetworkRewardsFingerprint(), which)
 
 	result, err := analyze(opts)
 	if err != nil {
@@ -66,4 +86,26 @@ func readinessExit(result manifest) (int, string) {
 		return 3, "the capped-issuance transition and coordinated activation approval are incomplete"
 	}
 	return 0, ""
+}
+
+// networkRewardsSetting is the network-rewards setting the core would boot
+// with, through the core's own resolution (config.NetworkRewardsFor): the
+// [consensus] network_rewards_* keys of its config file (when given),
+// QSDM_NETWORK_REWARDS_* over them; none of the four set is the values
+// published with this release (built in, as in the core); a partial setting
+// or a height that is not a number is an error. chain.SetNetworkRewards
+// checks the rest. published reports whether it is the published values.
+func networkRewardsSetting(coreConfig string, getenv func(string) string) (nr chain.NetworkRewardsConfig, published bool, err error) {
+	var cfg *config.Config
+	if coreConfig != "" {
+		if cfg, err = config.LoadConfigFile(coreConfig); err != nil {
+			return nr, false, err
+		}
+	}
+	v, published, err := config.NetworkRewardsFor(cfg, getenv)
+	if err != nil {
+		return nr, false, err
+	}
+	return chain.NetworkRewardsConfig{ActivationHeight: v.ActivationHeight, OpsFund: v.OpsFund,
+		PlayFund: v.PlayFund, SecurityFund: v.SecurityFund}, published, nil
 }

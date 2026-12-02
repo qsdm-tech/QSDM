@@ -29,6 +29,7 @@ import (
 
 	"github.com/blackbeardONE/QSDM/internal/legacymining"
 	"github.com/blackbeardONE/QSDM/pkg/chain"
+	"github.com/blackbeardONE/QSDM/pkg/config"
 	"github.com/blackbeardONE/QSDM/pkg/mempool"
 )
 
@@ -263,10 +264,33 @@ type Report struct {
 	OtherCanaries   []*CanarySummary `json:"other_canaries,omitempty"`
 	ServedHighWater *Point           `json:"served_high_water,omitempty"`
 	Receipts        *ReceiptSummary  `json:"receipts,omitempty"`
-	Findings        []Finding        `json:"findings"`
-	FindingsDropped int              `json:"findings_dropped,omitempty"`
-	failed          bool             // any fail finding, including dropped ones
-	counts          map[string]bool  // codes seen
+	// NetworkRewards is the network-rewards setting the audit ran with (the
+	// core's [consensus] network_rewards_*): absent when not scheduled.
+	NetworkRewards *NetworkRewardsInfo `json:"network_rewards,omitempty"`
+	// CoreConfig and CoreEnv are the core config file and the core unit's
+	// EnvironmentFile the setting was read from (main's -core-config and
+	// -core-env, or the producer's defaults); "" when none was read.
+	CoreConfig      string          `json:"core_config,omitempty"`
+	CoreEnv         string          `json:"core_env,omitempty"`
+	Findings        []Finding       `json:"findings"`
+	FindingsDropped int             `json:"findings_dropped,omitempty"`
+	failed          bool            // any fail finding, including dropped ones
+	counts          map[string]bool // codes seen
+}
+
+// NetworkRewardsInfo is the network-rewards setting of an audit. Fingerprint
+// is chain.NetworkRewardsFingerprint, the value core prints at boot: it must
+// be the producer's.
+type NetworkRewardsInfo struct {
+	ActivationHeight uint64 `json:"activation_height"`
+	OpsFund          string `json:"ops_fund"`
+	PlayFund         string `json:"play_fund"`
+	SecurityFund     string `json:"security_fund"`
+	Fingerprint      string `json:"fingerprint"`
+	// Published: the values published with this release (built into the
+	// core and hl-audit); otherwise PublishedFingerprint is theirs.
+	Published            bool   `json:"published"`
+	PublishedFingerprint string `json:"published_fingerprint,omitempty"`
 }
 
 // Failed reports whether any fail-severity finding was recorded.
@@ -349,6 +373,20 @@ func Audit(o Options) (*Report, error) {
 	}
 	if a.cell == nil {
 		a.cell = legacymining.DefaultRewardCell
+	}
+	// The schedule (DefaultRewardCell) and the owner epoch cap
+	// (chain.OwnerCapCountedCell) follow the process's network-rewards setting
+	// (chain.SetNetworkRewards, from the core's config in main); the report
+	// records it so a reader can compare it with the producer's boot line.
+	if nr, on := chain.NetworkRewards(); on {
+		info := &NetworkRewardsInfo{ActivationHeight: nr.ActivationHeight, OpsFund: nr.OpsFund,
+			PlayFund: nr.PlayFund, SecurityFund: nr.SecurityFund, Fingerprint: chain.NetworkRewardsFingerprint()}
+		if published := chainNetworkRewards(config.PublishedNetworkRewards()); nr == published {
+			info.Published = true
+		} else {
+			info.PublishedFingerprint = chain.NetworkRewardsFingerprintOf(published)
+		}
+		a.rep.NetworkRewards = info
 	}
 	if o.JournalPath == "" {
 		return nil, errors.New("no journal path")
@@ -708,7 +746,14 @@ func (a *auditor) scanBlock(b *chain.Block) {
 	}
 	if rewards > 0 {
 		if limit := a.cell(b.Height) * (1 + legacymining.RewardSumSlack); !(sum <= limit) {
-			a.rep.add(CodeRewardOverSchedule, sevFail, h(b.Height), "reward amounts sum to %v, above the schedule %v", sum, limit)
+			hint := ""
+			if _, on := chain.NetworkRewards(); !on {
+				// From the network-rewards height the schedule pays 4.56 CELL; an
+				// audit without the core's network_rewards_* settings reads that as
+				// above the old schedule.
+				hint = " (if the network rewards are active on this chain, give hl-audit the core's settings: -core-config, -core-env or QSDM_NETWORK_REWARDS_*)"
+			}
+			a.rep.add(CodeRewardOverSchedule, sevFail, h(b.Height), "reward amounts sum to %v, above the schedule %v%s", sum, limit, hint)
 		}
 	}
 }
@@ -1316,7 +1361,7 @@ func (a *auditor) checkOwners(cs *CanarySummary, cfg *legacymining.Config, hash 
 	cs.HL2 = oa
 	oa.Notes = []string{
 		fmt.Sprintf("difficulty_bits %d (target 2^%d) is producer-local and not auditable from the chain: reward txs carry only LMP1 proof IDs, and no follower or replay path checks a proof's target", cfg.DifficultyBits, cfg.DifficultyBits),
-		"amounts are gross: a reward to an owner with a deferred-bond node below its bond is partly withheld into the bond when the reward tx is applied (AccrueBondFromReward); budget_cell and owner_epoch_cap_cell count the gross amount, as core does",
+		"amounts are gross: a reward to an owner with a deferred-bond node below its bond is partly withheld into the bond when the reward tx is applied (AccrueBondFromReward); budget_cell counts the gross amount, and owner_epoch_cap_cell counts the gross amount below the network-rewards height and the miner's 85 % from it (chain.OwnerCapCountedCell), as core does; peak_epoch_emitted is that counted amount",
 		"per-owner rate limits and cooldowns are in-memory admission state and leave no record on the chain or in the DB",
 	}
 
@@ -1354,7 +1399,10 @@ func (a *auditor) checkOwners(cs *CanarySummary, cfg *legacymining.Config, hash 
 			continue
 		}
 		k := ownerEpoch{rw.recipient, legacymining.OwnerEpochOf(rw.height)}
-		epochCell[k] += rw.amount
+		// As core's ledger and S12 count it: the whole reward below the
+		// network-rewards height, the miner's 85 % from it (the three funds'
+		// shares never reach the owner).
+		epochCell[k] += chain.OwnerCapCountedCell(rw.height, rw.amount)
 		epochLast[k] = max(epochLast[k], rw.height)
 	}
 	keys := make([]ownerEpoch, 0, len(epochCell))

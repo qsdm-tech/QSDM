@@ -106,8 +106,8 @@ func hl2Metrics(gs legacymining.GuardStats, es legacymining.OwnerEpochStats, out
 		gauge("hl2_owner_epoch_cap_cell", "owner_epoch_cap_cell of the config", float64(cfg.OwnerEpochCapCell)),
 		gauge("hl2_owner_epoch_owners", "Owners with a positive emitted amount in the current owner epoch", float64(es.Owners)),
 		gauge("hl2_owner_epoch_owners_at_cap", "Owners at or above owner_epoch_cap_cell in the current owner epoch (admission held)", float64(es.AtCap)),
-		gauge("hl2_owner_epoch_emitted_cell_sum", "CELL emitted to all owners in the current owner epoch (gross)", es.Total),
-		gauge("hl2_owner_epoch_emitted_cell_max", "CELL emitted to the largest owner in the current owner epoch (gross)", es.Max),
+		gauge("hl2_owner_epoch_emitted_cell_sum", "CELL emitted to all owners in the current owner epoch, as the cap counts it (gross below the network-rewards height, the miner's 85 % from it)", es.Total),
+		gauge("hl2_owner_epoch_emitted_cell_max", "CELL emitted to the largest owner in the current owner epoch, as the cap counts it (gross below the network-rewards height, the miner's 85 % from it)", es.Max),
 	)
 
 	r := &hl2OperatorKeysReport

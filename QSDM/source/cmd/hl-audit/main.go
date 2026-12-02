@@ -6,7 +6,27 @@
 //	hl-audit -state-dir /path/to/copy [-prev earlier-report.json]
 //	         [-canary-config mining-canary.json] [-require-watermark]
 //	         [-receipts-from H] [-require-receipts]
+//	         [-core-config /path/to/core.toml] [-core-env /path/to/core.env]
 //	         [-out report.json] [-json]
+//
+// -core-config gives the audit the core's network-rewards setting ([consensus]
+// network_rewards_activation_height and the three fund addresses), and
+// QSDM_NETWORK_REWARDS_* override it as they do for the core: first the lines
+// of that name in -core-env, the core unit's EnvironmentFile that systemd hands
+// the core as its environment (no other line of it is used), then this
+// process's own environment. Without the flags the producer host's files,
+// /etc/qsdm-tech/core.toml (the core's CONFIG_FILE) and /etc/qsdm-tech/core.env,
+// are read when they exist, so the audits on the producer follow the producer's
+// setting wherever it is kept, with no change to how they are run; "none" reads
+// no file. From the activation height the reward schedule is 4.56 CELL and the
+// owner epoch cap counts the miner's 85 %. With none of the four values set
+// anywhere the audit uses the values published with this release, built into
+// the binary as into the core (config.NetworkRewardsFor). A setting the core
+// refuses (some of the four values but not all, an activation height that is
+// not a number, or fund addresses that are not three distinct ones) is
+// refused here too (exit 2). The files used, the setting, its fingerprint
+// (the value core prints at boot) and whether it is the published one are
+// in the report.
 //
 // The copy supplies qsdm_chain.ndjson, hl1-served-watermark.json, any
 // hl1-served-watermark.json.retired-* files, legacy-mining/legacy-mining.db
@@ -67,6 +87,8 @@ import (
 	"strings"
 
 	"github.com/blackbeardONE/QSDM/internal/legacymining"
+	"github.com/blackbeardONE/QSDM/pkg/chain"
+	"github.com/blackbeardONE/QSDM/pkg/config"
 )
 
 const (
@@ -94,6 +116,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		receipts  = fl.String("receipts", "", `receipts NDJSON (default <state-dir>/`+ReceiptsFile+`; "none" skips the coverage check)`)
 		rcptFrom  = fl.String("receipts-from", "", "first height whose txs must have receipts (default meta.h0)")
 		requireR  = fl.Bool("require-receipts", false, "fail when the receipts file is absent")
+		coreCfg   = fl.String("core-config", "", `the core's config file (TOML or YAML): its [consensus] network_rewards_* keys set the network-rewards rules (QSDM_NETWORK_REWARDS_* override them, as for the core); default `+defaultCoreConfig+` when it exists; "none" reads no file`)
+		coreEnv   = fl.String("core-env", "", `the core unit's EnvironmentFile: its QSDM_NETWORK_REWARDS_* lines (no others) override -core-config, and this process's environment overrides them; default `+defaultCoreEnv+` when it exists; "none" reads no file`)
 	)
 	fl.Var(&canary, "canary-config", "canary config file (enables the budget checks); repeat it to audit several config windows")
 	if err := fl.Parse(args); err != nil {
@@ -103,6 +127,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "hl-audit: unexpected arguments %q\n", fl.Args())
 		return exitUsage
 	}
+	cfgPath := fileOrDefault(*coreCfg, defaultCoreConfig)
+	envPath := fileOrDefault(*coreEnv, defaultCoreEnv)
+	var unitEnv map[string]string
+	if envPath != "" {
+		var err error
+		if unitEnv, err = readNetworkRewardsEnv(envPath); err != nil {
+			fmt.Fprintf(stderr, "hl-audit: network rewards: %v\n", err)
+			return exitUsage
+		}
+	}
+	nr, err := networkRewardsSetting(cfgPath, func(k string) string {
+		if v := os.Getenv(k); strings.TrimSpace(v) != "" {
+			return v
+		}
+		return unitEnv[k]
+	})
+	if err != nil {
+		fmt.Fprintf(stderr, "hl-audit: network rewards: %v\n", err)
+		return exitUsage
+	}
+	if err := chain.SetNetworkRewards(nr); err != nil {
+		fmt.Fprintf(stderr, "hl-audit: network rewards: %v ([consensus] network_rewards_*, QSDM_NETWORK_REWARDS_*)\n", err)
+		return exitUsage
+	}
+	defer func() { _ = chain.SetNetworkRewards(chain.NetworkRewardsConfig{}) }()
 	o := Options{RequireWatermark: *requireW, TempDir: *tempDir}
 	o.JournalPath = pick(*journal, *stateDir, JournalFile)
 	o.WatermarkPath = pick(*watermark, *stateDir, legacymining.WatermarkFile)
@@ -162,6 +211,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "hl-audit: %v\n", err)
 		return exitUsage
 	}
+	rep.CoreConfig, rep.CoreEnv = cfgPath, envPath
 	js, err := json.MarshalIndent(rep, "", " ")
 	if err != nil {
 		fmt.Fprintf(stderr, "hl-audit: %v\n", err)
@@ -183,6 +233,96 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return exitFail
 	}
 	return exitPass
+}
+
+// defaultCoreConfig is the producer host's core config (the core's CONFIG_FILE
+// in /etc/qsdm-tech/core.env), read when -core-config is not given and it
+// exists. Tests clear it.
+var defaultCoreConfig = "/etc/qsdm-tech/core.toml"
+
+// defaultCoreEnv is the core unit's EnvironmentFile on the producer host
+// (qsdm-tech-core.service), read when -core-env is not given and it exists.
+// Tests clear it.
+var defaultCoreEnv = "/etc/qsdm-tech/core.env"
+
+// fileOrDefault is the file a -core-config or -core-env value names: the value
+// itself, none for "none", and without the flag def when def is a regular file.
+func fileOrDefault(flagValue, def string) string {
+	switch {
+	case flagValue == "none":
+		return ""
+	case flagValue != "":
+		return flagValue
+	case def != "":
+		if st, err := os.Stat(def); err == nil && st.Mode().IsRegular() {
+			return def
+		}
+	}
+	return ""
+}
+
+// networkRewardsEnvPrefix starts the names the audit takes from the core's
+// EnvironmentFile.
+const networkRewardsEnvPrefix = "QSDM_NETWORK_REWARDS_"
+
+// readNetworkRewardsEnv returns the QSDM_NETWORK_REWARDS_* assignments of a
+// systemd EnvironmentFile as the core receives them: KEY=VALUE lines, spaces
+// around the key and the value trimmed, one pair of enclosing single or double
+// quotes removed, the last assignment of a name winning. A line that does not
+// start with the prefix (comments included) is skipped without being parsed,
+// so nothing else of the file, which holds the core's secrets, reaches the
+// audit, its messages or its report.
+func readNetworkRewardsEnv(path string) (map[string]string, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]string{}
+	for _, ln := range strings.Split(string(data), "\n") {
+		ln = strings.TrimSpace(ln)
+		if !strings.HasPrefix(ln, networkRewardsEnvPrefix) {
+			continue
+		}
+		k, v, ok := strings.Cut(ln, "=")
+		if !ok {
+			continue
+		}
+		v = strings.TrimSpace(v)
+		if n := len(v); n >= 2 && (v[0] == '"' || v[0] == '\'') && v[n-1] == v[0] {
+			v = v[1 : n-1]
+		}
+		out[strings.TrimSpace(k)] = v
+	}
+	return out, nil
+}
+
+// networkRewardsSetting is the network-rewards setting the core would boot
+// with, through the core's own resolution (config.NetworkRewardsFor): the
+// [consensus] network_rewards_* keys of the core's config file (when given),
+// QSDM_NETWORK_REWARDS_* from getenv over them; none of the four set is the
+// values published with this release, built into the binary; a partial
+// setting or an activation height that is not a number is an error (the
+// core refuses both with exit 78). chain.SetNetworkRewards checks the rest.
+func networkRewardsSetting(coreConfig string, getenv func(string) string) (chain.NetworkRewardsConfig, error) {
+	var cfg *config.Config
+	if coreConfig != "" {
+		c, err := config.LoadConfigFile(coreConfig)
+		if err != nil {
+			return chain.NetworkRewardsConfig{}, err
+		}
+		cfg = c
+	}
+	v, _, err := config.NetworkRewardsFor(cfg, getenv)
+	if err != nil {
+		return chain.NetworkRewardsConfig{}, err
+	}
+	return chainNetworkRewards(v), nil
+}
+
+// chainNetworkRewards is v as the chain installs it.
+func chainNetworkRewards(v config.NetworkRewardsValues) chain.NetworkRewardsConfig {
+	return chain.NetworkRewardsConfig{ActivationHeight: v.ActivationHeight, OpsFund: v.OpsFund,
+		PlayFund: v.PlayFund, SecurityFund: v.SecurityFund}
 }
 
 // multiFlag is a repeatable string flag.
@@ -240,6 +380,27 @@ func printSummary(w io.Writer, r *Report) {
 	}
 	p := r.Payments
 	fmt.Fprintf(w, "payments: %d reward txs, %d payload IDs, %d distinct, %v CELL\n", p.RewardTxs, p.PayloadIDs, p.DistinctIDs, p.Emitted)
+	var from []string
+	if r.CoreConfig != "" {
+		from = append(from, "core config "+r.CoreConfig)
+	}
+	if r.CoreEnv != "" {
+		from = append(from, "core env "+r.CoreEnv)
+	}
+	src := "no core config"
+	if len(from) > 0 {
+		src = strings.Join(from, ", ")
+	}
+	if nr := r.NetworkRewards; nr != nil {
+		which := "the values published with this release"
+		if !nr.Published {
+			which = "NOT the values published with this release (theirs: fingerprint " + nr.PublishedFingerprint + ")"
+		}
+		fmt.Fprintf(w, "network rewards: from height %d, funds ops %s play %s security %s, fingerprint %s, %s (%s)\n",
+			nr.ActivationHeight, nr.OpsFund, nr.PlayFund, nr.SecurityFund, nr.Fingerprint, which, src)
+	} else {
+		fmt.Fprintf(w, "network rewards: not scheduled (%s)\n", src)
+	}
 	if cs := r.Canary; cs != nil {
 		printCanary(w, cs)
 	}

@@ -135,6 +135,13 @@ func hl1ReplayConsensusSettings(cfg *config.Config) {
 	}
 	chain.SetPoEActivationHeight(cfg.PoEActivationHeight)
 	chain.SetEdgeRelayOnlyActivationHeight(cfg.EdgeRelayOnlyActivationHeight)
+	nrCfg, nrErr := networkRewardsConfig(cfg)
+	if nrErr == nil {
+		nrErr = chain.SetNetworkRewards(nrCfg)
+	}
+	if nrErr != nil {
+		fatalRestore("network rewards: %v ([consensus] network_rewards_*, QSDM_NETWORK_REWARDS_*)", nrErr)
+	}
 	chain.SetStreamEd25519RetirementHeight(cfg.StreamEd25519RetirementHeight)
 	chain.SetQSDM20ActivationHeight(cfg.QSDM20ActivationHeight)
 	chain.SetRequireSignedCertificates(cfg.RequireSignedVotes)

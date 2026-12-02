@@ -239,6 +239,22 @@ type Config struct {
 	// chain.SetEdgeRelayOnlyActivationHeight.
 	EdgeRelayOnlyActivationHeight uint64
 
+	// NetworkRewardsActivationHeight is the first height of the network-funded
+	// rewards rules ([consensus] network_rewards_activation_height or
+	// QSDM_NETWORK_REWARDS_ACTIVATION_HEIGHT): reward 4.56 CELL with
+	// allocation-based halvings, the 85/8/5/2 split of every reward paid, the
+	// Security fund ceiling, and the owner epoch cap on the miner's share.
+	// With the three fund addresses (network_rewards_ops_fund, _play_fund,
+	// _security_fund or QSDM_NETWORK_REWARDS_OPS_FUND, _PLAY_FUND,
+	// _SECURITY_FUND) these fields hold what the operator set; a node runs
+	// with NetworkRewardsFor: none of the four set is the values published
+	// with this release (NetworkRewardsDefault*), a partial setting refuses
+	// the boot. See network_rewards.go and chain.SetNetworkRewards.
+	NetworkRewardsActivationHeight uint64
+	NetworkRewardsOpsFund          string
+	NetworkRewardsPlayFund         string
+	NetworkRewardsSecurityFund     string
+
 	// StreamEd25519RetirementHeight is the first height at which a CELL
 	// stream open (qsdm/streams/v1), which registers an Ed25519 session
 	// key, is refused ([consensus] stream_ed25519_retirement_height or
@@ -557,6 +573,10 @@ func loadConfigFile(path string, cfg *Config) error {
 		cfg.PulseReclaimAfterBlocks = tomlCfg.Consensus.PulseReclaimAfterBlocks
 		cfg.PoEActivationHeight = tomlCfg.Consensus.PoEActivationHeight
 		cfg.EdgeRelayOnlyActivationHeight = tomlCfg.Consensus.EdgeRelayOnlyActivationHeight
+		cfg.NetworkRewardsActivationHeight = tomlCfg.Consensus.NetworkRewardsActivationHeight
+		cfg.NetworkRewardsOpsFund = strings.TrimSpace(tomlCfg.Consensus.NetworkRewardsOpsFund)
+		cfg.NetworkRewardsPlayFund = strings.TrimSpace(tomlCfg.Consensus.NetworkRewardsPlayFund)
+		cfg.NetworkRewardsSecurityFund = strings.TrimSpace(tomlCfg.Consensus.NetworkRewardsSecurityFund)
 		cfg.StreamEd25519RetirementHeight = tomlCfg.Consensus.StreamEd25519RetirementHeight
 		cfg.QSDM20ActivationHeight = tomlCfg.Consensus.QSDM20ActivationHeight
 		cfg.ConsensusSignerKeyPath = strings.TrimSpace(tomlCfg.Consensus.SignerKeyPath)
@@ -686,6 +706,10 @@ func loadConfigFile(path string, cfg *Config) error {
 		cfg.PulseReclaimAfterBlocks = yamlCfg.Consensus.PulseReclaimAfterBlocks
 		cfg.PoEActivationHeight = yamlCfg.Consensus.PoEActivationHeight
 		cfg.EdgeRelayOnlyActivationHeight = yamlCfg.Consensus.EdgeRelayOnlyActivationHeight
+		cfg.NetworkRewardsActivationHeight = yamlCfg.Consensus.NetworkRewardsActivationHeight
+		cfg.NetworkRewardsOpsFund = strings.TrimSpace(yamlCfg.Consensus.NetworkRewardsOpsFund)
+		cfg.NetworkRewardsPlayFund = strings.TrimSpace(yamlCfg.Consensus.NetworkRewardsPlayFund)
+		cfg.NetworkRewardsSecurityFund = strings.TrimSpace(yamlCfg.Consensus.NetworkRewardsSecurityFund)
 		cfg.StreamEd25519RetirementHeight = yamlCfg.Consensus.StreamEd25519RetirementHeight
 		cfg.QSDM20ActivationHeight = yamlCfg.Consensus.QSDM20ActivationHeight
 		cfg.ConsensusSignerKeyPath = strings.TrimSpace(yamlCfg.Consensus.SignerKeyPath)
@@ -1030,6 +1054,20 @@ func applyEnvOverrides(cfg *Config) {
 		if h, err := strconv.ParseUint(v, 10, 64); err == nil {
 			cfg.EdgeRelayOnlyActivationHeight = h
 		}
+	}
+	if v := strings.TrimSpace(getEnvString("QSDM_NETWORK_REWARDS_ACTIVATION_HEIGHT", "")); v != "" {
+		if h, err := strconv.ParseUint(v, 10, 64); err == nil {
+			cfg.NetworkRewardsActivationHeight = h
+		}
+	}
+	if v := strings.TrimSpace(getEnvString("QSDM_NETWORK_REWARDS_OPS_FUND", "")); v != "" {
+		cfg.NetworkRewardsOpsFund = v
+	}
+	if v := strings.TrimSpace(getEnvString("QSDM_NETWORK_REWARDS_PLAY_FUND", "")); v != "" {
+		cfg.NetworkRewardsPlayFund = v
+	}
+	if v := strings.TrimSpace(getEnvString("QSDM_NETWORK_REWARDS_SECURITY_FUND", "")); v != "" {
+		cfg.NetworkRewardsSecurityFund = v
 	}
 	if v := strings.TrimSpace(getEnvString("QSDM_STREAM_ED25519_RETIREMENT_HEIGHT", "")); v != "" {
 		if h, err := strconv.ParseUint(v, 10, 64); err == nil {

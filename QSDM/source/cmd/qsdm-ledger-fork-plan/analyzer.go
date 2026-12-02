@@ -632,7 +632,9 @@ func inspectChain(path string) (chainInspection, fileEvidence, bool, []checkResu
 				}
 			}
 		}
-		maximum := schedule.BlockRewardDust(block.Height)
+		// The process's network-rewards setting (main's -core-config): from its
+		// height the schedule pays 4.56 CELL, below it exactly BlockRewardDust.
+		maximum := schedule.RewardDustAt(block.Height)
 		if blockRewardDust > maximum {
 			result.summary.RewardScheduleViolationCount++
 		}
@@ -698,7 +700,7 @@ func inspectChain(path string) (chainInspection, fileEvidence, bool, []checkResu
 	result.summary.TreasuryOrGenesisIssueDust = dustString(result.treasuryDust)
 	result.summary.UnclassifiedFunderIssueDust = dustString(result.unclassifiedDust)
 	result.summary.TotalFunderIssuedDust = dustString(result.totalIssuedDust)
-	result.summary.ScheduleMaximumRewardDust = dustString(schedule.CumulativeEmittedDust(result.summary.TipHeight))
+	result.summary.ScheduleMaximumRewardDust = dustString(schedule.CumulativeDustAt(result.summary.TipHeight))
 	result.summary.TransactionFeesBurnedDust = dustString(result.feeDust)
 
 	checks := []checkResult{

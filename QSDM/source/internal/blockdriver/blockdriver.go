@@ -760,7 +760,7 @@ func (d *Driver) onSuccess(blk *chain.Block, txs []*mempool.Tx, claims []legacym
 		"payouts", len(claims),
 		"proofs_paid", paidProofs,
 		"reward_dust", rewardDust,
-		"reward_cell", d.schedule.BlockRewardCell(blk.Height),
+		"reward_cell", d.schedule.RewardCellAt(blk.Height),
 		"epoch", d.schedule.EpochForHeight(blk.Height),
 		"penalised_payouts_total", d.penalisedPayouts.Load(),
 		"withheld_dust_total", d.withheldDust.Load())
@@ -912,7 +912,7 @@ func (d *Driver) rewardDustForHeight(height uint64) uint64 {
 	if height == 0 {
 		return 0
 	}
-	return d.schedule.BlockRewardDust(height)
+	return d.schedule.RewardDustAt(height)
 }
 
 // rewardCellForHeight returns the float-CELL reward, the unit

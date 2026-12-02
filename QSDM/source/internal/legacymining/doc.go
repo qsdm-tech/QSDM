@@ -218,8 +218,10 @@
 //     accrual is per owner, not per node: any reward to the owner
 //     (including one earned by its fully bonded nodes) fills its deferred
 //     bonds first. owner_epoch_cap_cell and emitted_H count the gross
-//     reward, including the withheld part; the Ledger's I4/I5 read only
-//     the funder, so withholding changes no invariant.
+//     reward, including the withheld part (from the network-rewards height
+//     owner_epoch_cap_cell counts the miner's 85 % of it, emitted_H still the
+//     whole reward); the Ledger's I4/I5 read only the funder, so withholding
+//     changes no invariant.
 //
 // # Contract revision HL2 (WP-H): ops
 //

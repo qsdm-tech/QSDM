@@ -240,6 +240,16 @@ type ConsensusConfigTOML struct {
 	// use the same value (the public pilot network: 833800).
 	EdgeRelayOnlyActivationHeight uint64 `toml:"edge_relay_only_activation_height" yaml:"edge_relay_only_activation_height"`
 
+	// NetworkRewardsActivationHeight is the first height of the network-funded
+	// rewards rules (chain.SetNetworkRewards); the three fund addresses are
+	// required with it. Zero, the default, never activates; blocks below the
+	// height replay exactly as before. Every validator must use the same four
+	// values.
+	NetworkRewardsActivationHeight uint64 `toml:"network_rewards_activation_height" yaml:"network_rewards_activation_height"`
+	NetworkRewardsOpsFund          string `toml:"network_rewards_ops_fund" yaml:"network_rewards_ops_fund"`
+	NetworkRewardsPlayFund         string `toml:"network_rewards_play_fund" yaml:"network_rewards_play_fund"`
+	NetworkRewardsSecurityFund     string `toml:"network_rewards_security_fund" yaml:"network_rewards_security_fund"`
+
 	// StreamEd25519RetirementHeight is the first height at which a CELL
 	// stream open (qsdm/streams/v1) is refused, because every stream open
 	// registers an Ed25519 usage-receipt session key. Streams opened below

@@ -125,7 +125,8 @@ const (
 // RequiredBondDust (10 CELL), and from the next submission after that block
 // the node is a full slot. The owner's pending and epoch caps are flat and
 // do not depend on the tier; owner_epoch_cap_cell counts the gross reward,
-// including the part withheld into the bond. w = 0 excludes deferred-bond
+// including the part withheld into the bond (from the network-rewards height
+// the miner's 85 % of it, chain.OwnerCapCountedCell). w = 0 excludes deferred-bond
 // nodes. An upfront-bond node that is not fully bonded (for example after a
 // slash) is never in the tier.
 type Config struct {
@@ -824,8 +825,8 @@ type GuardStats struct {
 type OwnerEpochStats struct {
 	Epoch  uint64  // the Ledger's current owner epoch (OwnerEpochOf)
 	Owners int     // owners with a positive emitted amount in Epoch
-	Total  float64 // sum over owners, CELL (gross)
-	Max    float64 // the largest owner's amount, CELL (gross)
+	Total  float64 // sum over owners, CELL as the cap counts it (gross below the network-rewards height, the miner's 85 % from it)
+	Max    float64 // the largest owner's amount, counted the same way
 	AtCap  int     // owners whose amount is >= owner_epoch_cap_cell (admission held)
 }
 

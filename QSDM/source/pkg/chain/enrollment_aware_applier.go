@@ -195,12 +195,30 @@ func (a *EnrollmentAwareApplier) ApplyTx(tx *mempool.Tx) error {
 			if err := ps.CheckEscrowReward(tx, h); err != nil {
 				return err
 			}
-			if err := a.enrollment.ApplyMiningRewardTx(tx); err != nil {
+			if NetworkRewardsHeight() == 0 {
+				if err := a.enrollment.ApplyMiningRewardTx(tx); err != nil {
+					return err
+				}
+				return ps.RecordEscrow(tx, h)
+			}
+			// Network rewards are scheduled: from their height the escrow account
+			// receives the miner's share only, and the escrow records exactly what
+			// it received (below the height that is the whole reward, as before).
+			credited, err := a.enrollment.ApplyMiningRewardTxAtCredited(tx, h)
+			if err != nil {
 				return err
 			}
-			return ps.RecordEscrow(tx, h)
+			return ps.RecordEscrowDust(tx, h, balanceToDust(credited))
 		}
-		return a.enrollment.ApplyMiningRewardTx(tx)
+		if NetworkRewardsHeight() == 0 {
+			return a.enrollment.ApplyMiningRewardTx(tx)
+		}
+		// Network rewards are scheduled: the split depends on the height.
+		h, ok := a.currentHeight()
+		if !ok {
+			return ErrEnrollmentHeightUnset
+		}
+		return a.enrollment.ApplyMiningRewardTxAt(tx, h)
 	}
 	if tx.ContractID == PulseContractID {
 		ps := a.PulseStateStore()

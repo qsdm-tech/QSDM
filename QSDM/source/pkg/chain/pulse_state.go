@@ -306,8 +306,28 @@ func (s *PulseStateStore) CheckEscrowReward(tx *mempool.Tx, h uint64) error {
 }
 
 // RecordEscrow records an applied escrow reward: its dust split over its proof
-// IDs (floor each, remainder on the last ID).
+// IDs (floor each, remainder on the last ID). The escrow account received the
+// whole reward (no network-rewards split).
 func (s *PulseStateStore) RecordEscrow(tx *mempool.Tx, h uint64) error {
+	return s.RecordEscrowDust(tx, h, balanceToDust(tx.Amount))
+}
+
+// RecordEscrowFromBlock records an escrow reward of a stored block, as the boot
+// replay does (the account snapshot already holds the block's balance effects):
+// the dust the escrow account received when the block was applied, the whole
+// reward below the network-rewards height and the miner's share from it
+// (pulseEscrowRewardCell). The rebuilt state, and so the state root, is the one
+// the applier left; RecordEscrow would claim the funds' shares too. The
+// network-rewards setting must be installed first.
+func (s *PulseStateStore) RecordEscrowFromBlock(tx *mempool.Tx, h uint64) error {
+	return s.RecordEscrowDust(tx, h, balanceToDust(pulseEscrowRewardCell(h, tx.Amount)))
+}
+
+// RecordEscrowDust is RecordEscrow for an escrow account that received total
+// dust: from the network-rewards height that is the miner's share of the reward
+// (the funds got the rest), and a settlement or reclaim may move only what the
+// escrow account actually holds.
+func (s *PulseStateStore) RecordEscrowDust(tx *mempool.Tx, h uint64, total uint64) error {
 	pool, owner, ok := ParsePulseEscrow(tx.Recipient)
 	if !ok {
 		return nil
@@ -316,7 +336,6 @@ func (s *PulseStateStore) RecordEscrow(tx *mempool.Tx, h uint64) error {
 	if err != nil {
 		return err
 	}
-	total := balanceToDust(tx.Amount)
 	each := total / uint64(len(ids))
 	s.mu.Lock()
 	defer s.mu.Unlock()

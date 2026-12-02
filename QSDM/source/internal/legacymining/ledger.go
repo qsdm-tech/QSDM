@@ -59,7 +59,7 @@ type LedgerConfig struct {
 // chain.DefaultEmissionSchedule with no flat override (d7 blockdriver.go
 // rewardCellForHeight): BlockRewardDust(height) / DustPerCell.
 func DefaultRewardCell(height uint64) float64 {
-	return float64(chain.DefaultEmissionSchedule().BlockRewardDust(height)) / float64(chain.DustPerCell)
+	return float64(chain.DefaultEmissionSchedule().RewardDustAt(height)) / float64(chain.DustPerCell)
 }
 
 // AuditTxFamilies is I7 (§6.4): it returns every tx of blk that is not a
@@ -699,7 +699,9 @@ func (l *PayoutLedger) OnDurableBlock(blk *chain.Block, local bool) error {
 		}
 		l.totals.Emitted += r.tx.Amount
 		if l.v2 {
-			l.epochCell[chain.PulseOwnerOf(r.tx.Recipient)] += r.tx.Amount
+			// The owner of a PULSE escrow reward is its member; from the network-rewards
+			// height the cap counts the miner's 85 % only (OwnerCapCountedCell).
+			l.epochCell[chain.PulseOwnerOf(r.tx.Recipient)] += chain.OwnerCapCountedCell(blk.Height, r.tx.Amount)
 		}
 	}
 	for owner := range touched {

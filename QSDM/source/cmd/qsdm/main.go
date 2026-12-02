@@ -1748,6 +1748,23 @@ func main() {
 	if !cfg.AdminAPIRequireRole {
 		logger.Warn("Admin API role check is OFF (QSDM_ADMIN_REQUIRE_ROLE is false): any authenticated account can read /api/admin/*")
 	}
+	// Network-funded rewards: from this height the block reward is 4.56 CELL
+	// with halvings when an epoch's allocation is used up, every reward paid
+	// is split 85/8/5/2 (miner, Operations, Play Rewards, Security; the
+	// Security share goes to the miner while that fund holds 100,000 CELL),
+	// and the owner epoch cap counts the miner's share. With none of the four
+	// keys set the node runs the values published with this release (block
+	// 1,210,000 and the three funds, built in like the PULSE height); a
+	// partial setting, an unreadable height or a bad fund address refuses the
+	// boot (exit 78). Below the height nothing changes.
+	nrCfg, nrErr := networkRewardsConfig(cfg)
+	if nrErr == nil {
+		nrErr = chain.SetNetworkRewards(nrCfg)
+	}
+	if nrErr != nil {
+		fatalRestore("network rewards: %v ([consensus] network_rewards_*, QSDM_NETWORK_REWARDS_*)", nrErr)
+	}
+	logNetworkRewards(logger)
 	// Post-quantum only: from this height a CELL stream open, which
 	// registers an Ed25519 usage-receipt session key, is refused in
 	// production, in validation and in replay. Streams opened below it can
@@ -2876,6 +2893,7 @@ func main() {
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("pq_only", pqOnlyMetricsCollector())
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("edge_relay_only", edgeRelayOnlyMetricsCollector())
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("rc1120", rc1120MetricsCollector(adminProducer))
+	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("network_rewards", networkRewardsMetricsCollector(adminAccounts, adminProducer))
 
 	// HL1 (d): in the producer role a gossiped block is never appended
 	// (errHL1ExternalAppendDisabled). HL1 (c): catch-up responses never carry
@@ -4080,20 +4098,20 @@ func (p emissionStoreProbe) Snapshot() api.MiningEmissionSnapshot {
 	if p.producer != nil && p.producer.HasTip() {
 		tip = p.producer.TipHeight()
 	}
-	rewardDust := p.schedule.BlockRewardDust(tip + 1)
+	rewardDust := p.schedule.RewardDustAt(tip + 1)
 	return api.MiningEmissionSnapshot{
 		ChainTip:               tip,
 		MiningCapDust:          p.schedule.MiningCapDust,
 		BlocksPerEpoch:         p.schedule.BlocksPerEpoch,
 		TargetBlockTimeSeconds: p.schedule.TargetBlockTimeSeconds,
-		CurrentEpoch:           p.schedule.EpochForHeight(tip),
+		CurrentEpoch:           p.schedule.EpochAt(tip),
 		BlockRewardDust:        rewardDust,
-		BlockRewardCell:        p.schedule.BlockRewardCell(tip + 1),
-		EmittedDust:            p.schedule.CumulativeEmittedDust(tip),
-		EmittedCell:            formatDustAsCellLocal(p.schedule.CumulativeEmittedDust(tip)),
-		RemainingDust:          p.schedule.RemainingSupplyDust(tip),
-		NextHalvingHeight:      p.schedule.NextHalvingHeight(tip),
-		NextHalvingETASeconds:  p.schedule.NextHalvingETA(tip),
+		BlockRewardCell:        p.schedule.RewardCellAt(tip + 1),
+		EmittedDust:            p.schedule.CumulativeDustAt(tip),
+		EmittedCell:            formatDustAsCellLocal(p.schedule.CumulativeDustAt(tip)),
+		RemainingDust:          p.schedule.RemainingDustAt(tip),
+		NextHalvingHeight:      p.schedule.NextHalvingAt(tip),
+		NextHalvingETASeconds:  p.schedule.NextHalvingETAAt(tip),
 	}
 }
 
