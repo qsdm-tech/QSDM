@@ -1,12 +1,16 @@
 import {
+  describeQsdmBountyMonthlyPrize,
   formatQsdmBountyCell,
+  formatQsdmBountyDustAsCell,
   formatQsdmBountyMonthlyPrize,
   getQsdmBountyLeaderboard,
   getQsdmBountyMonthlyTop,
   getQsdmBountyTotal,
   parseQsdmBountyLedger,
+  QSDM_BOUNTY_DUST_PER_CELL,
   rankQsdmBountyTies,
   shortenQsdmAddress,
+  splitQsdmBountyPrizeDust,
 } from './qsdmBountyLedger';
 // The same cases (and expectations) as the qsdm.tech bounty page's test, so
 // both boards rank ties the same way. The first two use the real payouts.json.
@@ -242,10 +246,11 @@ describe('ties share places', () => {
             tied: row.tied,
             places: row.places,
             prizes: row.placePrizesCell,
+            share_dust: row.prizeDust,
           }))
         ).toEqual(c.month.filter((row) => row.rank <= 3));
         rows.forEach((row) =>
-          expect(row.prizeCell).toBe(row.tied ? 0 : row.placePrizesCell[0] ?? 0)
+          expect(row.prizeCell).toBe(row.prizeDust / QSDM_BOUNTY_DUST_PER_CELL)
         );
       });
 
@@ -268,6 +273,27 @@ describe('ties share places', () => {
     expect(getQsdmBountyLeaderboard(ledger, [], 1)).toHaveLength(1);
   });
 
+  it('splits the prizes of the places a tie spans equally, in dust', () => {
+    expect(splitQsdmBountyPrizeDust([1000, 500], 2)).toBe(75_000_000_000);
+    expect(splitQsdmBountyPrizeDust([250], 2)).toBe(12_500_000_000);
+    // 175,000,000,000 dust / 3: each gets the floor, 1 dust stays in the fund.
+    expect(splitQsdmBountyPrizeDust([1000, 500, 250], 3)).toBe(58_333_333_333);
+    expect(splitQsdmBountyPrizeDust([1000], 1)).toBe(100_000_000_000);
+    expect(splitQsdmBountyPrizeDust([], 2)).toBe(0);
+    expect(splitQsdmBountyPrizeDust([1000], 0)).toBe(0);
+  });
+
+  it('shows dust as CELL, trailing zeros trimmed', () => {
+    expect(formatQsdmBountyDustAsCell(75_000_000_000)).toBe('750');
+    expect(formatQsdmBountyDustAsCell(100_000_000_000)).toBe('1,000');
+    expect(formatQsdmBountyDustAsCell(58_333_333_333)).toBe('583.33333333');
+    expect(formatQsdmBountyDustAsCell(12_550_000_000)).toBe('125.5');
+    expect(formatQsdmBountyDustAsCell(1)).toBe('0.00000001');
+    expect(formatQsdmBountyDustAsCell(0)).toBe('0');
+    expect(formatQsdmBountyDustAsCell(-5)).toBe('0');
+    expect(formatQsdmBountyDustAsCell(1.5)).toBe('0');
+  });
+
   it('names the shared places in the prize column', () => {
     const at = (index: number, now: string) =>
       getQsdmBountyMonthlyTop(
@@ -276,22 +302,48 @@ describe('ties share places', () => {
         new Date(now)
       ).map(formatQsdmBountyMonthlyPrize);
     expect(at(2, '2026-12-20T00:00:00Z')).toEqual([
-      'Tied 1st–2nd: 1,000 / 500 CELL',
-      'Tied 1st–2nd: 1,000 / 500 CELL',
+      'Tied 1st–2nd: 750 CELL each',
+      'Tied 1st–2nd: 750 CELL each',
       '250 CELL',
     ]);
     expect(at(3, '2026-12-20T00:00:00Z')).toEqual([
       '1,000 CELL',
       '500 CELL',
-      'Tied 3rd–4th: 250 CELL',
-      'Tied 3rd–4th: 250 CELL',
+      'Tied 3rd–4th: 125 CELL each',
+      'Tied 3rd–4th: 125 CELL each',
     ]);
     expect(at(4, '2026-12-31T23:59:59Z')).toEqual([
       '1,000 CELL',
-      'Tied 2nd–4th: 500 / 250 CELL',
-      'Tied 2nd–4th: 500 / 250 CELL',
-      'Tied 2nd–4th: 500 / 250 CELL',
+      'Tied 2nd–4th: 250 CELL each',
+      'Tied 2nd–4th: 250 CELL each',
+      'Tied 2nd–4th: 250 CELL each',
     ]);
+    expect(at(6, '2026-12-20T00:00:00Z')).toEqual([
+      'Tied 1st–3rd: 583.33333333 CELL each',
+      'Tied 1st–3rd: 583.33333333 CELL each',
+      'Tied 1st–3rd: 583.33333333 CELL each',
+    ]);
+  });
+
+  it('explains a tied prize in the tooltip', () => {
+    const rows = (index: number, now: string) =>
+      getQsdmBountyMonthlyTop(
+        parseQsdmBountyLedger(ledgerJson(tiePayouts(index))),
+        [],
+        new Date(now)
+      );
+    expect(
+      rows(2, '2026-12-20T00:00:00Z').map(describeQsdmBountyMonthlyPrize)
+    ).toEqual([
+      'Tied for 1st–2nd: 1,000 + 500 CELL split equally among 2 hunters',
+      'Tied for 1st–2nd: 1,000 + 500 CELL split equally among 2 hunters',
+      undefined,
+    ]);
+    expect(
+      describeQsdmBountyMonthlyPrize(rows(6, '2026-12-20T00:00:00Z')[0])
+    ).toBe(
+      'Tied for 1st–3rd: 1,000 + 500 + 250 CELL split equally among 3 hunters'
+    );
   });
 });
 

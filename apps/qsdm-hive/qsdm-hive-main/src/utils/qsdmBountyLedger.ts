@@ -296,23 +296,46 @@ export const getQsdmBountyLeaderboard = (
 
 export const QSDM_BOUNTY_MONTHLY_PLACES = 3;
 
+/** 1 CELL = 100,000,000 dust: CELL has 8 decimals (QSDM_CORE_CELL_DECIMALS). */
+export const QSDM_BOUNTY_DUST_PER_CELL = 100_000_000;
+
+/**
+ * Each tied hunter's equal share of the prizes of the places a tie spans, in
+ * dust: floor(sum of those prizes in dust / hunters). Any remainder dust stays
+ * in the bounty fund. One hunter (no tie) gets the whole prize of the place.
+ * The same rule as qsdm.tech/bounty.html.
+ */
+export const splitQsdmBountyPrizeDust = (
+  placePrizesCell: number[],
+  hunters: number
+) => {
+  if (!Number.isInteger(hunters) || hunters < 1) return 0;
+  const totalDust = placePrizesCell.reduce(
+    (sum, cell) => sum + Math.round(cell * QSDM_BOUNTY_DUST_PER_CELL),
+    0
+  );
+  return (totalDust - (totalDust % hunters)) / hunters;
+};
+
 export interface QsdmBountyMonthlyRow extends QsdmBountyHunterRow {
-  /** The prize of this hunter's place; 0 when tied (see placePrizesCell) or past the prize places. */
+  /** This hunter's prize in CELL (prizeDust / 100,000,000); 0 past the prize places. */
   prizeCell: number;
+  /** This hunter's prize in dust: the place's prize, or for a tie an equal share (splitQsdmBountyPrizeDust). */
+  prizeDust: number;
   /** True when other hunters have the same CELL this month: they share the places they span. */
   tied: boolean;
   /** The places a tie spans, e.g. [1, 2]; one place when not tied. */
   places: number[];
-  /** The prizes of those places that have one, e.g. [1000, 500]. */
+  /** The prizes of those places that have one, e.g. [1000, 500]: tied hunters split their sum equally. */
   placePrizesCell: number[];
 }
 
 /**
  * The current UTC calendar month's top 3 by bounty payouts (prizes do not
- * count), with the prize of each place. Ties share places: hunters with equal
- * CELL get the same rank and share the places they span, and every hunter
- * tied within the top 3 is shown. Who takes which prize of a shared tie is the
- * owner's call when paying; it is never split here.
+ * count), with each hunter's prize. Ties share places: hunters with equal CELL
+ * get the same rank, share the places they span and split the prizes of those
+ * places equally (a tie for 1st and 2nd: 750 CELL each), and every hunter tied
+ * within the top 3 is shown.
  */
 export const getQsdmBountyMonthlyTop = (
   ledger: QsdmBountyLedger,
@@ -338,6 +361,7 @@ export const getQsdmBountyMonthlyTop = (
       const placePrizesCell = places
         .map((place) => prizes[place - 1] ?? 0)
         .filter((prize) => prize > 0);
+      const prizeDust = splitQsdmBountyPrizeDust(placePrizesCell, count);
       return {
         rank,
         address: sum.address,
@@ -345,7 +369,8 @@ export const getQsdmBountyMonthlyTop = (
         totalCell: sum.totalCell,
         reports: sum.reports,
         isYou: mine.has(sum.address),
-        prizeCell: count === 1 ? prizes[rank - 1] ?? 0 : 0,
+        prizeCell: prizeDust / QSDM_BOUNTY_DUST_PER_CELL,
+        prizeDust,
         tied: count > 1,
         places,
         placePrizesCell,
@@ -364,18 +389,47 @@ const ordinal = (place: number) => {
 };
 
 /**
+ * Dust as CELL with thousands separators and up to 8 decimals, trailing zeros
+ * trimmed: 75000000000 -> "750", 58333333333 -> "583.33333333".
+ */
+export const formatQsdmBountyDustAsCell = (dust: number) => {
+  const safe = Number.isSafeInteger(dust) && dust > 0 ? dust : 0;
+  const fraction = safe % QSDM_BOUNTY_DUST_PER_CELL;
+  const whole = (safe - fraction) / QSDM_BOUNTY_DUST_PER_CELL;
+  return `${whole.toLocaleString('en-US')}${
+    fraction ? `.${String(fraction).padStart(8, '0').replace(/0+$/, '')}` : ''
+  }`;
+};
+
+const tieSpan = (row: QsdmBountyMonthlyRow) =>
+  `${ordinal(row.places[0])}–${ordinal(row.places[row.places.length - 1])}`;
+
+/**
  * The prize column's text, the same words as qsdm.tech/bounty.html:
- * "1,000 CELL", or for a tie "Tied 1st–2nd: 1,000 / 500 CELL", or "—".
+ * "1,000 CELL", or for a tie the equal share "Tied 1st–2nd: 750 CELL each",
+ * or "—".
  */
 export const formatQsdmBountyMonthlyPrize = (row: QsdmBountyMonthlyRow) => {
-  const amounts = row.placePrizesCell.map((cell) =>
-    Math.round(cell).toLocaleString('en-US')
-  );
-  if (!row.tied) return amounts.length ? `${amounts[0]} CELL` : '—';
-  const span = `Tied ${ordinal(row.places[0])}–${ordinal(
-    row.places[row.places.length - 1]
-  )}`;
-  return amounts.length ? `${span}: ${amounts.join(' / ')} CELL` : span;
+  if (!row.prizeDust) return '—';
+  const amount = `${formatQsdmBountyDustAsCell(row.prizeDust)} CELL`;
+  return row.tied ? `Tied ${tieSpan(row)}: ${amount} each` : amount;
+};
+
+/**
+ * How a tied hunter's prize is made, for the prize cell's tooltip:
+ * "Tied for 1st–2nd: 1,000 + 500 CELL split equally among 2 hunters".
+ * Undefined when the row is not tied or has no prize.
+ */
+export const describeQsdmBountyMonthlyPrize = (row: QsdmBountyMonthlyRow) => {
+  if (!row.tied || !row.prizeDust) return undefined;
+  const sum = row.placePrizesCell
+    .map((cell) =>
+      formatQsdmBountyDustAsCell(Math.round(cell * QSDM_BOUNTY_DUST_PER_CELL))
+    )
+    .join(' + ');
+  return `Tied for ${tieSpan(row)}: ${sum} CELL split equally among ${
+    row.places.length
+  } hunters`;
 };
 
 /** Whole CELL with thousands separators: 1,000 CELL. */
