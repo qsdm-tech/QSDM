@@ -46,8 +46,14 @@ info:
     `QSDM_API_READ_ONLY=1` and `QSDM_NETWORK_BLOCK_PRODUCER=1`) is stricter:
     besides reads it admits only `POST /auth/login`, `/auth/register`,
     `/auth/logout`, `/monitoring/ngc-proof` and `/wallet/submit-signed`, plus
-    `POST /mining/submit` while the mining canary admission is open. Other
-    writes get 503 with `X-QSDM-Node-Role: recovery-producer`, and every
+    `POST /mining/submit` while the mining canary admission is open,
+    `POST /pulse/submit-signed` once the PULSE activation height is set, and,
+    each only when its switch is on, `POST /tasks/actions/submit-signed`
+    (`QSDM_RECOVERY_TASK_ACTIONS_ENABLED=1`) and `POST /mining/enroll` and
+    `/mining/unenroll` (`QSDM_HL2_ENROLLMENT_OPEN=1`; at most
+    `QSDM_HL2_ENROLLMENT_MAX_PER_MIN` a minute, default 30). Only the exact
+    paths match. Other writes get 503 with
+    `X-QSDM-Node-Role: recovery-producer`, and every
     response in that mode carries `X-QSDM-Write-Admission: signed-transfers-only`.
 
     ## Rate limits
