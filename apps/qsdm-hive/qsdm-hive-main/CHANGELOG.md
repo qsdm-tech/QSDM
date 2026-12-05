@@ -1,3 +1,11 @@
+## [1.4.30]
+
+- Website and link messages: Hive signs plain text only. It refuses any other message before its own approval window opens and tells the site the reason. QSDM Account sign-in and wallet-link messages and game link codes are signed as before.
+- The `qsdm-hive://sign-message` link is retired and does nothing. Sky Fang links are accepted only from the Sky Fang site.
+- While the signed release feed says this Hive must be updated, Hive also refuses website signing and CELL sends.
+- `qsdmcli wallet sign` refuses the signing bytes of a QSDM transaction or action and names the command that signs it. New `--raw-digest` and `--text` flags (`--text`: sign only plain text, under the rules above).
+- Native programs: `qsdmcli` and the miner are built from this release's source; the wallet host, the CUDA solver and the Edge programs (1.3.7) are the same files as in Hive 1.4.29. The browser wallet extension stays 0.6.1.
+
 ## [1.4.29]
 
 - Bug Bounty row: hunters with equal CELL totals share a place ("1, 1, 3"), as on the qsdm.tech bounty page, and the medal follows the place. Every tied hunter is shown, so a hunter tied with 3rd (or with 10th on the all-time list) is no longer left out. Tied hunters are listed by who was paid first in the period, then by address. The prize column shows the equal split for ties, for example "750 CELL each" (#303 and the tie-split change).
