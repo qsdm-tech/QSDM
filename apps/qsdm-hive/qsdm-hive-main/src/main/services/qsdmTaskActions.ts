@@ -23,6 +23,7 @@ import {
   getQsdmTaskActionSender,
   getQsdmTaskActionSignerMode,
 } from './qsdmTaskActionSigner';
+import { checkQsdmTextMessage } from './qsdmTextMessagePolicy';
 
 type UnsignedQsdmTaskActionEnvelope = Omit<
   QsdmTaskActionEnvelope,
@@ -368,7 +369,7 @@ const runQsdmCli = ({
   timeoutMessage,
 }: {
   args: string[];
-  stdin?: string;
+  stdin?: string | Buffer;
   timeoutMessage: string;
 }): Promise<string> =>
   new Promise((resolve, reject) => {
@@ -417,7 +418,7 @@ const runQsdmCli = ({
 
       resolve(stdout.trim());
     });
-    child.stdin?.end(stdin || '');
+    child.stdin?.end(stdin ?? '');
   });
 
 const readQsdmSignerWalletMetadata = async (): Promise<
@@ -439,14 +440,11 @@ const readQsdmSignerWalletMetadata = async (): Promise<
   };
 };
 
-export const signQsdmMessageWithCli = async (
-  message: string
+const signBytesWithCli = async (
+  bytes: Buffer,
+  modeArgs: string[]
 ): Promise<QsdmMessageSignature> => {
   assertCliSignerConfigured();
-  if (!message.trim()) {
-    throw new Error('refusing to sign an empty QSDM message');
-  }
-
   const passphraseFile = getQsdmTaskActionPassphraseFile();
   const [metadata, signature] = await Promise.all([
     readQsdmSignerWalletMetadata(),
@@ -456,8 +454,9 @@ export const signQsdmMessageWithCli = async (
         '-',
         '--passphrase-file',
         passphraseFile,
+        ...modeArgs,
       ]),
-      stdin: message,
+      stdin: bytes,
       timeoutMessage: 'qsdmcli wallet message signing timed out',
     }),
   ]);
@@ -467,6 +466,51 @@ export const signQsdmMessageWithCli = async (
     public_key: metadata.public_key,
     signature,
   };
+};
+
+/**
+ * Text that a website, a link or a remote server asks Hive to sign. Refused
+ * (QsdmTextMessageRefusedError) before anything else unless it is plain text
+ * under rules qsdm-text-v1; qsdmcli checks the same bytes again (--text).
+ */
+export const signQsdmTextMessage = async (message: string) =>
+  signBytesWithCli(checkQsdmTextMessage(message), ['--text']);
+
+const REFERRAL_KEYS = new Set([
+  'id',
+  'referrer',
+  'referred',
+  'referral_code',
+  'install_id',
+  'timestamp',
+  'signature',
+]);
+const REFERRAL_ID = /^hive_ref_\d+_[0-9a-f]{16}$/;
+
+/** Only the referral registration JSON that qsdmReferrals.ts builds; never website input. */
+export const signQsdmReferralEnvelopeWithCli = async (
+  canonicalEnvelope: string
+) => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(canonicalEnvelope);
+  } catch {
+    parsed = undefined;
+  }
+  const fields = parsed as Record<string, unknown> | undefined;
+  if (
+    !fields ||
+    typeof fields !== 'object' ||
+    Array.isArray(fields) ||
+    !Object.keys(fields).every((key) => REFERRAL_KEYS.has(key)) ||
+    typeof fields.id !== 'string' ||
+    !REFERRAL_ID.test(fields.id) ||
+    fields.signature !== '' ||
+    JSON.stringify(fields) !== canonicalEnvelope
+  ) {
+    throw new Error('refusing to sign: not a Hive referral registration');
+  }
+  return signBytesWithCli(Buffer.from(canonicalEnvelope, 'utf8'), []);
 };
 
 export const signQsdmTaskActionWithCli = async (

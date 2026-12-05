@@ -18,7 +18,8 @@
 //	qsdmcli wallet new      [--out PATH] [--passphrase-file FILE] [--force]
 //	qsdmcli wallet show     [--in PATH]
 //	qsdmcli wallet inspect  [--in PATH] [--passphrase-file FILE]
-//	qsdmcli wallet sign     [--in PATH] [--passphrase-file FILE] [--message HEX | --message-file PATH]
+//	qsdmcli wallet sign     [--in PATH] [--passphrase-file FILE] [--raw-digest | --text]
+//	                        [--message HEX | --message-file PATH]
 //	qsdmcli wallet verify   --public-key HEX [--message HEX | --message-file PATH]
 //	                        [--signature HEX | --signature-file PATH]
 //	qsdmcli wallet sign-tx  [--in PATH] [--passphrase-file FILE]
@@ -148,6 +149,9 @@ Subcommands:
            the encrypted private key. Prompts for passphrase.
   sign     Decrypt the keystore and sign a message with the wallet's
            private key. Prompts for passphrase. Outputs hex signature.
+           Refuses 32-byte input (add --raw-digest) and the exact signing
+           bytes of a QSDM transaction or action (use the matching sign-*
+           command). --text signs only plain text.
   verify   Verify an ML-DSA-87 signature with a public key. This command
            never opens a keystore and is suitable for release verification.
   sign-tx  v0.4.1: produce a fully-signed self-custody envelope ready
@@ -212,6 +216,10 @@ Legacy recovery flags:
   --message      HEX    Hex-encoded message bytes to sign (sign only).
   --message-file PATH   Read message bytes to sign or verify from a file;
                         use '-' for stdin). Mutually exclusive with --message.
+  --raw-digest          Allow exactly 32 bytes: a digest you computed yourself
+                        (sign only; 32-byte input is refused without it).
+  --text                Sign only plain text, under the rules QSDM Hive applies
+                        to website messages (sign only).
   --public-key HEX      ML-DSA-87 public key to use for verification.
   --public-key-file PATH
                         Read the public-key hex from a file (verify only).
@@ -241,7 +249,7 @@ Examples:
       --recovery-file /media/offline/qsdm-recovery.txt \
       --out ~/.qsdm/wallet.json
   qsdmcli wallet show
-  qsdmcli wallet sign --message-file tx.json > tx.sig.hex
+  qsdmcli wallet sign --message-file release-manifest.json > release-manifest.sig
   qsdmcli wallet verify --public-key "$PUBLIC_KEY" \
       --message-file release-manifest.json \
       --signature-file release-manifest.sig
@@ -950,8 +958,13 @@ func (c *CLI) walletSign(args []string) error {
 	passphraseFile := fs.String("passphrase-file", "", "read passphrase from file ('-' for stdin); empty = prompt")
 	msgHex := fs.String("message", "", "hex-encoded message to sign (mutually exclusive with --message-file)")
 	msgFile := fs.String("message-file", "", "file to read raw bytes from ('-' for stdin)")
+	rawDigest := fs.Bool("raw-digest", false, "allow exactly 32 bytes: a digest you computed yourself (refused without this flag)")
+	textOnly := fs.Bool("text", false, "sign only plain text, under the rules QSDM Hive applies to website messages")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *rawDigest && *textOnly {
+		return errors.New("--raw-digest and --text cannot be combined")
 	}
 	if (*msgHex == "" && *msgFile == "") || (*msgHex != "" && *msgFile != "") {
 		return fmt.Errorf("--message OR --message-file is required (and they are mutually exclusive)")
@@ -972,6 +985,23 @@ func (c *CLI) walletSign(args []string) error {
 	}
 	if len(message) == 0 {
 		return fmt.Errorf("message is empty (refusing to sign nothing)")
+	}
+	// Checked before the keystore is opened or a passphrase is read.
+	if *rawDigest {
+		if len(message) != 32 {
+			return fmt.Errorf("--raw-digest signs exactly 32 bytes; this message has %d", len(message))
+		}
+		fmt.Fprintf(os.Stderr, "warning: signing these 32 bytes as they are (%x): sign only bytes you computed yourself.\n",
+			message)
+	} else {
+		if *textOnly {
+			if problem := textMessageProblem(message); problem != "" {
+				return fmt.Errorf("refusing to sign: this is not plain text under QSDM Hive's message rules (%s)", problem)
+			}
+		}
+		if form, found := chainSigningForm(message); found {
+			return fmt.Errorf("refusing to sign: this message is %s; use %s", form.what, form.use)
+		}
 	}
 
 	path, err := defaultWalletPath(*in)

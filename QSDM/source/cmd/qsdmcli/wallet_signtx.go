@@ -13,6 +13,7 @@
 // matches (e.g. JS's `JSON.stringify(1e-7)` emits "1e-7", Go's
 // `json.Marshal` emits "1e-07"). This subcommand encapsulates the
 // contract so a non-browser caller doesn't have to.
+// `qsdmcli wallet sign` now refuses that JSON and points here.
 //
 // Usage:
 //
