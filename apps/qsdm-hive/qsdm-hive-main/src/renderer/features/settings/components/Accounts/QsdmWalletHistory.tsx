@@ -52,7 +52,14 @@ const itemKey = (item: QsdmWalletHistoryItem) =>
   `${item.source}:${item.txId}:${item.index ?? ''}`;
 
 /** Recent transactions of the active wallet: Hive's own sends and, once the network serves it, the full history. */
-export function QsdmWalletHistory({ address }: { address?: string }) {
+export function QsdmWalletHistory({
+  address,
+  className,
+}: {
+  address?: string;
+  /** The frame (Settings > Wallet gives a card that fills its column; the list then scrolls inside it). */
+  className?: string;
+}) {
   const [kind, setKind] = useState<QsdmWalletHistoryKind>('transfers');
   const [localShown, setLocalShown] = useState(PAGE_SIZE);
   const [copiedKey, setCopiedKey] = useState('');
@@ -112,7 +119,11 @@ export function QsdmWalletHistory({ address }: { address?: string }) {
     openBrowserWindow(qsdmExplorerTxUrl(item.txId));
 
   return (
-    <div className="mt-5 border-t border-qsdm-border pt-5">
+    <div
+      className={`flex min-h-0 flex-col ${
+        className || 'mt-5 border-t border-qsdm-border pt-5'
+      }`}
+    >
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="text-base font-semibold">Recent transactions</div>
         <div className="flex gap-2" role="tablist" aria-label="Transactions">
@@ -135,7 +146,7 @@ export function QsdmWalletHistory({ address }: { address?: string }) {
         </div>
       </div>
 
-      <div className="pt-2">
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1 pt-2">
         {history.isLoading ? (
           <LoadingSpinner />
         ) : items.length ? (
@@ -211,12 +222,12 @@ export function QsdmWalletHistory({ address }: { address?: string }) {
           onClick={loadMore}
           disabled={history.isFetchingNextPage}
           loading={history.isFetchingNextPage}
-          className="mt-3 h-9 w-32"
+          className="mt-2 h-8 w-32 shrink-0"
         />
       )}
 
       {!history.isLoading && !available && (
-        <div className="pt-3 text-xs text-finnieGray-secondary">
+        <div className="pt-2 text-xs text-finnieGray-secondary">
           Full history is coming soon. Older and received transactions are in
           the{' '}
           <button

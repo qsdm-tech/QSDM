@@ -3,6 +3,7 @@
 - Website and link messages: Hive signs plain text only. It refuses any other message before its own approval window opens and tells the site the reason. QSDM Account sign-in and wallet-link messages and game link codes are signed as before.
 - The `qsdm-hive://sign-message` link is retired and does nothing. Sky Fang links are accepted only from the Sky Fang site.
 - While the signed release feed says this Hive must be updated, Hive also refuses website signing and CELL sends.
+- Settings > Wallet now fits on one page; Create, Restore and Import open in their own window.
 - `qsdmcli wallet sign` refuses the signing bytes of a QSDM transaction or action and names the command that signs it. New `--raw-digest` and `--text` flags (`--text`: sign only plain text, under the rules above).
 - Native programs: `qsdmcli` and the miner are built from this release's source; the wallet host, the CUDA solver and the Edge programs (1.3.7) are the same files as in Hive 1.4.29. The browser wallet extension stays 0.6.1.
 

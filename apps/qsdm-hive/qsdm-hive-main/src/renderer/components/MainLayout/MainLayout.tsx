@@ -82,7 +82,11 @@ export function MainLayout({ children }: MainLayoutProps): JSX.Element {
       <div className="relative flex flex-grow min-h-0 px-4 pt-3 mt-1">
         {isSettingsView ? <SettingsSidebar /> : <Sidebar />}
         <div
-          className={`flex flex-col flex-grow min-h-0 h-[calc(100vh-90px)] z-50 pb-4 ${zIndexOfMainContent}`}
+          data-testid="main-content"
+          className={`flex flex-col flex-grow min-h-0 h-[calc(100vh-90px)] z-50 pb-4 ${zIndexOfMainContent} ${
+            // A settings page taller than the window scrolls here instead of being cut off.
+            isSettingsView ? 'overflow-y-auto pr-1' : ''
+          }`}
         >
           {children}
         </div>
