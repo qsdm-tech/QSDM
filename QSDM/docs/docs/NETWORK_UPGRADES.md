@@ -18,6 +18,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2026-12-12 | Hive release | QSDM Hive 1.4.30 | Yes: every older Hive must update (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand) |
 | 2026-12-02 | Hive release | QSDM Hive 1.4.29 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-12-01 | Hive release | QSDM Hive 1.4.28 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-11-23 | Hive release | QSDM Hive 1.4.27 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
@@ -67,9 +68,24 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2026-12-12: QSDM Hive 1.4.30
+
+- **What changed:** Hive 1.4.30 for Windows x64 and Linux x86-64 is the current
+  release. Hive signs website and link messages only when they are plain text, and
+  tells the website why when it refuses one; QSDM Account sign-in and game wallet
+  links work as before. The `qsdm-hive://sign-message` link is retired. `qsdmcli`
+  and the miner are rebuilt; the wallet host, Edge Control 1.3.7 and the browser
+  wallet extension 0.6.1 are the same files as in Hive 1.4.29.
+- **What you must do:** every older Hive must update. On Windows and with the
+  Linux AppImage, open Hive and click Restart to update when it shows it. With the
+  Linux tar.gz or on a Mac, quit QSDM Hive first, then install 1.4.30 by hand. Hive
+  1.4.20 (Windows) and 1.4.17 (Linux) cannot update themselves: install 1.4.30 by
+  hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
 ## 2026-12-02: QSDM Hive 1.4.29
 
-- **What changed:** Hive 1.4.29 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.29 for Windows x64 and Linux x86-64 became the current
   release. The Bug Bounty row gives hunters with equal CELL totals a shared place
   and shows every tied hunter; the prize column shows the equal split for ties.
   Hive uses React Router 7, and other libraries are updated. `qsdmcli` and the

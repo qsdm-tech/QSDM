@@ -259,9 +259,9 @@ Mining requires an NVIDIA GPU (Turing or newer); see [Mining today](MINING_TODAY
 
 ### 3.4 Install & run
 
-**Recommended:** install QSDM Hive 1.4.29 and run the Miner task; see
+**Recommended:** install QSDM Hive 1.4.30 and run the Miner task; see
 [Mining today](MINING_TODAY.md) and
-[Downloads and verification](DOWNLOADS_AND_VERIFICATION.md). Hive 1.4.29
+[Downloads and verification](DOWNLOADS_AND_VERIFICATION.md). Hive 1.4.30
 signs miner operator actions automatically.
 
 The command-line miners below are operator and conformance tools that
