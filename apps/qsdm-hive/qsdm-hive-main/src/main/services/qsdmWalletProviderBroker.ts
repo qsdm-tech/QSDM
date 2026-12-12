@@ -8,12 +8,17 @@ import path from 'path';
 import { getQsdmCellAccount } from 'main/controllers/qsdm/getQsdmCellAccount';
 import { getAppDataPath } from 'main/node/helpers/getAppDataPath';
 
+import { getHiveSigningBlock } from './hiveSigningGate';
 import { assertSignMessageOrigin } from './qsdmSignMessageOrigin';
-import { signQsdmMessageWithCli } from './qsdmTaskActions';
+import { signQsdmTextMessage } from './qsdmTaskActions';
 import {
   getQsdmTaskActionSender,
   getQsdmTaskActionSignerStatus,
 } from './qsdmTaskActionSigner';
+import {
+  checkQsdmTextMessage,
+  QsdmTextMessageRefusedError,
+} from './qsdmTextMessagePolicy';
 import { submitQsdmWalletTransferIntent } from './qsdmWalletTransfer';
 
 import type { SignMessageKind } from './qsdmSignMessageOrigin';
@@ -295,6 +300,13 @@ const getStringParam = (params: unknown, key: string, required = true) => {
   return value.trim();
 };
 
+// Website signing and CELL sends stop while the signed release feed says this
+// Hive must be updated; a feed outage does not stop them (hiveSigningGate.ts).
+const assertBrokerMaySign = async () => {
+  const block = await getHiveSigningBlock();
+  if (block) throw new WalletProviderRequestError(block);
+};
+
 const getWalletBalance = async (address: string) => {
   const account = await getQsdmCellAccount({} as Event, { address });
   return {
@@ -336,6 +348,7 @@ const sendCell = async ({
       'amount must be greater than zero with no more than 8 decimal places'
     );
   }
+  await assertBrokerMaySign();
   options.showHive();
   await enqueueApproval(() =>
     confirmRequest({
@@ -458,11 +471,27 @@ export const handleWalletProviderRequest = async (
     }
     // Refused before any prompt: a message for another website.
     const kind = assertSignMessageOrigin(message, origin);
+    // Refused before any prompt: anything but plain text (qsdm-text-v1).
+    try {
+      checkQsdmTextMessage(message);
+    } catch (error) {
+      if (error instanceof QsdmTextMessageRefusedError) {
+        // The reason and the size only, never the text.
+        console.warn('QSDM wallet provider refused a message', {
+          origin,
+          reason: error.reason,
+          bytes: Buffer.byteLength(message, 'utf-8'),
+        });
+        throw new WalletProviderRequestError(error.message);
+      }
+      throw error;
+    }
+    await assertBrokerMaySign();
     options.showHive();
     await enqueueApproval(() =>
       confirmRequest(signApproval(kind, origin, address, message))
     );
-    return signQsdmMessageWithCli(message);
+    return signQsdmTextMessage(message);
   }
 
   if (method === 'qsdm_sendTransaction') {

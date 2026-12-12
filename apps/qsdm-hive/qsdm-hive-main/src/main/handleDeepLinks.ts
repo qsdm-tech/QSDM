@@ -7,7 +7,10 @@ import { DeepLinkRoute } from 'renderer/types/routes';
 import { sendEventAllWindows } from 'utils/sendEventAllWindows';
 
 import { storeTaskVariable } from './controllers';
-import { signQsdmMessageWithCli } from './services/qsdmTaskActions';
+import { getHiveSigningBlock } from './services/hiveSigningGate';
+import { signQsdmTextMessage } from './services/qsdmTaskActions';
+import { checkQsdmTextMessage } from './services/qsdmTextMessagePolicy';
+import { getSkyFangBaseUrl } from './services/skyFangWalletLink';
 
 const allowedAppRoutes = Object.values(DeepLinkRoute);
 function checkIfRouteIsValid(route: string): boolean {
@@ -71,12 +74,20 @@ const appendStatus = (
   return url.toString();
 };
 
+// Hive opens a return URL only on the Sky Fang site itself.
 const openReturnUrl = async (
   rawURL: string | null,
   status: 'success' | 'cancelled' | 'error',
   details: Record<string, string | undefined> = {}
 ) => {
   if (!rawURL) return;
+  let skyFangOrigin: string;
+  try {
+    skyFangOrigin = getSkyFangBaseUrl();
+  } catch {
+    return;
+  }
+  if (new URL(rawURL).origin !== skyFangOrigin) return;
   await shell.openExternal(appendStatus(rawURL, status, details));
 };
 
@@ -118,6 +129,13 @@ const handleSkyFangLink = async (searchParams: URLSearchParams) => {
       : null;
 
     validateSkyFangLinkUrls({ challengeURL, submitURL, returnURL });
+    // submit_url and return_url share the challenge's origin (checked above).
+    const skyFangOrigin = getSkyFangBaseUrl();
+    if (challengeURL.origin !== skyFangOrigin) {
+      throw new Error(
+        `This link is not from Sky Fang (${skyFangOrigin}). Nothing was signed.`
+      );
+    }
 
     const challengeResponse = await axios.get<SkyFangLinkChallenge>(
       challengeURL.toString(),
@@ -141,6 +159,11 @@ const handleSkyFangLink = async (searchParams: URLSearchParams) => {
     if (messageCode && messageCode !== code) {
       throw new Error('Sky Fang link code does not match the challenge');
     }
+    // Refused before the approval dialog: anything but plain text, and any
+    // signing while the signed release feed says Hive must be updated.
+    checkQsdmTextMessage(message);
+    const signingBlock = await getHiveSigningBlock();
+    if (signingBlock) throw new Error(signingBlock);
 
     const detailLines = [
       `Site: ${challengeURL.origin}`,
@@ -167,7 +190,7 @@ const handleSkyFangLink = async (searchParams: URLSearchParams) => {
       return;
     }
 
-    const signed = await signQsdmMessageWithCli(message);
+    const signed = await signQsdmTextMessage(message);
     const submitResponse = await axios.post(
       submitURL.toString(),
       {
@@ -232,70 +255,10 @@ export const handleDeepLinks = async (argv: string[]) => {
           break;
         }
         case 'sign-message': {
-          const data = searchParams.get('data') || '';
-          const callbackURLRaw = searchParams.get('callback');
-          let callbackURL: URL | null = null;
-          try {
-            callbackURL = callbackURLRaw
-              ? parseHttpUrl(callbackURLRaw, 'callback')
-              : null;
-          } catch (error) {
-            await dialog.showMessageBox({
-              title: 'QSDM signature request rejected',
-              message: getErrorMessage(error),
-              type: 'error',
-              buttons: ['OK'],
-            });
-            break;
-          }
-          if (!data.trim()) break;
-          dialog
-            .showMessageBox({
-              title: 'Sign QSDM message',
-              message: `${
-                callbackURL?.origin || 'An external application'
-              } is requesting a QSDM wallet signature.`,
-              detail: data,
-              type: 'question',
-              buttons: ['Sign', 'Reject'],
-              defaultId: 1,
-              cancelId: 1,
-            })
-            .then(async (response) => {
-              const buttonIndex = response.response;
-              switch (buttonIndex) {
-                case 0:
-                  {
-                    const signedMessage = await signQsdmMessageWithCli(data);
-                    if (callbackURL) {
-                      callbackURL.searchParams.set(
-                        'address',
-                        signedMessage.address
-                      );
-                      callbackURL.searchParams.set(
-                        'public_key',
-                        signedMessage.public_key
-                      );
-                      callbackURL.searchParams.set(
-                        'signature',
-                        signedMessage.signature
-                      );
-                      shell.openExternal(callbackURL.toString());
-                    }
-                  }
-                  break;
-                default:
-                  break;
-              }
-            })
-            .catch(async (error) => {
-              await dialog.showMessageBox({
-                title: 'QSDM signature failed',
-                message: getErrorMessage(error),
-                type: 'error',
-                buttons: ['OK'],
-              });
-            });
+          // Retired: no dialog, no signature, nothing opened.
+          console.warn(
+            'QSDM Hive ignored a qsdm-hive://sign-message link: this link is retired'
+          );
           break;
         }
         case 'store-variable': {

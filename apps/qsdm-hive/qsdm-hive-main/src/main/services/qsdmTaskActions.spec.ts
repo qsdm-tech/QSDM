@@ -6,11 +6,15 @@ import { PassThrough } from 'stream';
 import { setQsdmRuntimeCoreApiUrl } from 'config/qsdm';
 import { assertQsdmCanonicalChainSafety } from './qsdmCanonicalChain';
 
+import * as taskActions from './qsdmTaskActions';
 import {
   __resetQsdmTaskActionNonceReservationsForTests,
   resolveQsdmTaskActionApiUrl,
+  signQsdmReferralEnvelopeWithCli,
+  signQsdmTextMessage,
   submitQsdmTaskActionIntent,
 } from './qsdmTaskActions';
+import { QsdmTextMessageRefusedError } from './qsdmTextMessagePolicy';
 
 jest.mock('axios', () => ({
   get: jest.fn(),
@@ -922,5 +926,122 @@ describe('qsdmTaskActions', () => {
       'https://api.qsdm.tech/api/v1/tasks/actions/submit-signed'
     );
     setQsdmRuntimeCoreApiUrl();
+  });
+
+  describe('message signing', () => {
+    const signer = { address: 'a'.repeat(64), public_key: 'pub' };
+    const referral = JSON.stringify({
+      id: 'hive_ref_1765000000000_0123456789abcdef',
+      referrer: 'b'.repeat(64),
+      referred: 'a'.repeat(64),
+      referral_code: 'ABCDEF',
+      timestamp: '2026-12-18T19:00:00.000Z',
+      signature: '',
+    });
+
+    // Answers `wallet show --json` and `wallet sign`; returns what each sign
+    // call read on stdin.
+    const answerWalletCalls = () => {
+      const signedInputs: Buffer[] = [];
+      mockedSpawn.mockImplementation((_cli: string, args: string[]) => {
+        const child = createMockChild();
+        const input: Buffer[] = [];
+        child.stdin.on('data', (chunk) => input.push(Buffer.from(chunk)));
+        child.stdin.on('finish', () => {
+          if (args[1] === 'sign') signedInputs.push(Buffer.concat(input));
+          queueMicrotask(() => {
+            child.stdout.end(
+              args[1] === 'show' ? JSON.stringify(signer) : 'sig\n'
+            );
+            child.emit('close', 0);
+          });
+        });
+        return child;
+      });
+      return signedInputs;
+    };
+    const signArgs = () =>
+      mockedSpawn.mock.calls.find((call) => call[1][1] === 'sign')?.[1];
+
+    it('signs website text with --text over exactly its UTF-8 bytes', async () => {
+      const signedInputs = answerWalletCalls();
+      const message = 'héllo\r\nworld, sign this';
+      await expect(signQsdmTextMessage(message)).resolves.toEqual({
+        address: signer.address,
+        public_key: signer.public_key,
+        signature: 'sig',
+      });
+      expect(signArgs()).toEqual([
+        'wallet',
+        'sign',
+        '--message-file',
+        '-',
+        '--passphrase-file',
+        'pass.txt',
+        '--text',
+      ]);
+      expect(signedInputs).toEqual([Buffer.from(message, 'utf8')]);
+    });
+
+    it.each([
+      ['32 bytes', 'abcdefghijklmnopqrstuvwxyz012345'],
+      [
+        'the signing bytes of a CELL transfer',
+        `{"id":"t1","sender":"${'a'.repeat(64)}","recipient":"${'b'.repeat(
+          64
+        )}","amount":1.5,"fee":0.01,"geotag":"","parent_cells":["p1","p2"],"nonce":7,"signature":"","timestamp":"2026-12-18T19:00:00Z"}`,
+      ],
+    ])('refuses %s before qsdmcli starts', async (_label, message) => {
+      answerWalletCalls();
+      await expect(signQsdmTextMessage(message)).rejects.toBeInstanceOf(
+        QsdmTextMessageRefusedError
+      );
+      expect(mockedSpawn).not.toHaveBeenCalled();
+    });
+
+    it('signs a Hive referral registration as it is, and nothing else', async () => {
+      const signedInputs = answerWalletCalls();
+      await expect(signQsdmReferralEnvelopeWithCli(referral)).resolves.toEqual({
+        ...signer,
+        signature: 'sig',
+      });
+      expect(signArgs()).toEqual([
+        'wallet',
+        'sign',
+        '--message-file',
+        '-',
+        '--passphrase-file',
+        'pass.txt',
+      ]);
+      expect(signedInputs).toEqual([Buffer.from(referral, 'utf8')]);
+
+      mockedSpawn.mockClear();
+      const notReferrals = [
+        `{"id":"t","sender":"${'a'.repeat(64)}"}`,
+        'hello',
+        JSON.stringify({
+          ...(JSON.parse(referral) as Record<string, unknown>),
+          amount: 1,
+        }),
+        referral.replace('hive_ref_', 'hive_xyz_'),
+        // A signature already filled in.
+        referral.replace('"signature":""', '"signature":"00"'),
+        // The same fields, not written as qsdmReferrals.ts writes them.
+        JSON.stringify(JSON.parse(referral), null, 1),
+        referral.replace('"signature":""', '"signature":"","signature":""'),
+      ];
+      expect(notReferrals).not.toContain(referral);
+      for (const envelope of notReferrals) {
+        await expect(signQsdmReferralEnvelopeWithCli(envelope)).rejects.toThrow(
+          'refusing to sign: not a Hive referral registration'
+        );
+      }
+      expect(mockedSpawn).not.toHaveBeenCalled();
+    });
+
+    it('no longer exports the unchecked message signer', () => {
+      expect(Object.keys(taskActions)).toContain('signQsdmTextMessage');
+      expect(Object.keys(taskActions)).not.toContain('signQsdmMessageWithCli');
+    });
   });
 });

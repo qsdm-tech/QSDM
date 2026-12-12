@@ -23,8 +23,9 @@ import {
 const mockGetAppDataPath = jest.fn();
 const mockGetQsdmTaskActionSignerStatus = jest.fn();
 const mockGetQsdmTaskActionSender = jest.fn();
-const mockSignQsdmMessageWithCli = jest.fn();
+const mockSignQsdmTextMessage = jest.fn();
 const mockSubmitQsdmWalletTransferIntent = jest.fn();
+const mockGetHiveVersionPolicyStatus = jest.fn();
 
 jest.mock('main/node/helpers/getAppDataPath', () => ({
   getAppDataPath: () => mockGetAppDataPath(),
@@ -36,8 +37,11 @@ jest.mock('main/services/qsdmTaskActionSigner', () => ({
 }));
 
 jest.mock('main/services/qsdmTaskActions', () => ({
-  signQsdmMessageWithCli: (message: string) =>
-    mockSignQsdmMessageWithCli(message),
+  signQsdmTextMessage: (message: string) => mockSignQsdmTextMessage(message),
+}));
+
+jest.mock('main/services/hiveVersionPolicy', () => ({
+  getHiveVersionPolicyStatus: () => mockGetHiveVersionPolicyStatus(),
 }));
 
 jest.mock('main/services/qsdmWalletTransfer', () => ({
@@ -69,6 +73,20 @@ const internalRequest = (method: string, params?: unknown) => ({
   origin: 'qsdm-extension://wallet-popup',
 });
 
+const currentPolicy = {
+  compatible: true,
+  reason: 'current',
+  currentVersion: '1.4.30',
+  requiredVersion: '1.4.30',
+};
+
+const TEXT_REFUSAL =
+  'QSDM Hive signs plain text only. It does not sign a message of exactly 32 bytes, text that starts with { or [, text with control or invisible characters, or text that starts with a reserved QSDM prefix. Nothing was signed.';
+
+// The exact bytes a CELL transfer from `sender` is signed over.
+const recipient = 'b'.repeat(64);
+const cellTransferJson = `{"id":"t1","sender":"${sender}","recipient":"${recipient}","amount":1.5,"fee":0.01,"geotag":"","parent_cells":["p1","p2"],"nonce":7,"signature":"","timestamp":"2026-12-18T19:00:00Z"}`;
+
 describe('qsdmWalletProviderBroker', () => {
   let appDataPath = '';
 
@@ -82,8 +100,8 @@ describe('qsdmWalletProviderBroker', () => {
       sender,
     });
     mockGetQsdmTaskActionSender.mockReturnValue(sender);
-    mockSignQsdmMessageWithCli.mockClear();
-    mockSignQsdmMessageWithCli.mockResolvedValue({
+    mockSignQsdmTextMessage.mockClear();
+    mockSignQsdmTextMessage.mockResolvedValue({
       address: sender,
       public_key: 'public-key',
       signature: 'signature',
@@ -93,6 +111,8 @@ describe('qsdmWalletProviderBroker', () => {
       transaction_id: 'transaction-id',
       status: 'accepted',
     });
+    mockGetHiveVersionPolicyStatus.mockReset();
+    mockGetHiveVersionPolicyStatus.mockResolvedValue(currentPolicy);
     (dialog.showMessageBox as jest.Mock).mockReset();
     (dialog.showMessageBox as jest.Mock).mockResolvedValue({ response: 0 });
     options.openWallet.mockReset();
@@ -166,9 +186,7 @@ describe('qsdmWalletProviderBroker', () => {
       public_key: 'public-key',
       signature: 'signature',
     });
-    expect(mockSignQsdmMessageWithCli).toHaveBeenCalledWith(
-      'ownership challenge'
-    );
+    expect(mockSignQsdmTextMessage).toHaveBeenCalledWith('ownership challenge');
     expect(dialog.showMessageBox).toHaveBeenCalledTimes(2);
   });
 
@@ -188,7 +206,7 @@ describe('qsdmWalletProviderBroker', () => {
     );
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
     expect(options.showHive).not.toHaveBeenCalled();
-    expect(mockSignQsdmMessageWithCli).not.toHaveBeenCalled();
+    expect(mockSignQsdmTextMessage).not.toHaveBeenCalled();
   });
 
   it('shows a QSDM Account sign-in from its own website as a sign-in', async () => {
@@ -219,7 +237,7 @@ describe('qsdmWalletProviderBroker', () => {
     );
     expect(shown.detail).toContain('It cannot send CELL.');
     expect(shown.detail).toContain(signIn);
-    expect(mockSignQsdmMessageWithCli).toHaveBeenCalledWith(signIn);
+    expect(mockSignQsdmTextMessage).toHaveBeenCalledWith(signIn);
   });
 
   it('revokes a site grant immediately', async () => {
@@ -329,8 +347,101 @@ describe('qsdmWalletProviderBroker', () => {
         options
       )
     ).rejects.toThrow('cannot request wallet signatures');
-    expect(mockSignQsdmMessageWithCli).not.toHaveBeenCalled();
+    expect(mockSignQsdmTextMessage).not.toHaveBeenCalled();
     expect(dialog.showMessageBox).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a 32-byte message', 'abcdefghijklmnopqrstuvwxyz012345'],
+    ['the signing bytes of a CELL transfer', cellTransferJson],
+    ['a NUL-tagged PULSE form', 'QSDM/pulse/tx/v1\u0000{}'],
+    ['a qsdm20- text', 'qsdm20-example v1|x'],
+  ])('refuses %s before any prompt', async (_label, message) => {
+    await handleWalletProviderRequest(request('qsdm_requestAccounts'), options);
+    (dialog.showMessageBox as jest.Mock).mockClear();
+    options.showHive.mockClear();
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    try {
+      const error = await handleWalletProviderRequest(
+        request('qsdm_signMessage', { message }),
+        options
+      ).then(
+        () => undefined,
+        (rejection: unknown) => rejection
+      );
+      expect(error).toBeInstanceOf(Error);
+      expect((error as Error).message).toBe(TEXT_REFUSAL);
+      expect(publicErrorText(error)).toBe(TEXT_REFUSAL);
+      // The log names the reason and the size, never the text.
+      expect(warn).toHaveBeenCalledWith(
+        'QSDM wallet provider refused a message',
+        expect.objectContaining({ origin: 'https://example.com' })
+      );
+      expect(JSON.stringify(warn.mock.calls)).not.toContain(
+        JSON.stringify(message).slice(1, -1)
+      );
+    } finally {
+      warn.mockRestore();
+    }
+    expect(options.showHive).not.toHaveBeenCalled();
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    expect(mockSignQsdmTextMessage).not.toHaveBeenCalled();
+    expect(mockGetHiveVersionPolicyStatus).not.toHaveBeenCalled();
+  });
+
+  it('stops website signing and CELL sends while the signed feed says update', async () => {
+    await handleWalletProviderRequest(request('qsdm_requestAccounts'), options);
+    (dialog.showMessageBox as jest.Mock).mockClear();
+    options.showHive.mockClear();
+    mockGetHiveVersionPolicyStatus.mockResolvedValue({
+      compatible: false,
+      reason: 'version-mismatch',
+      currentVersion: '1.4.30',
+      requiredVersion: '1.4.31',
+    });
+
+    const requests = [
+      request('qsdm_signMessage', { message: 'ownership challenge' }),
+      request('qsdm_sendTransaction', { recipient, amount: 1 }),
+      // The extension popup's own send.
+      internalRequest('qsdm_sendTransaction', { recipient, amount: 1 }),
+    ];
+    for (const providerRequest of requests) {
+      const error = await handleWalletProviderRequest(
+        providerRequest,
+        options
+      ).then(
+        () => undefined,
+        (rejection: unknown) => rejection
+      );
+      expect(publicErrorText(error)).toBe(
+        'QSDM Hive 1.4.30 must be updated (required: 1.4.31) before it signs again. Open QSDM Hive to update. Nothing was signed.'
+      );
+    }
+    expect(options.showHive).not.toHaveBeenCalled();
+    expect(dialog.showMessageBox).not.toHaveBeenCalled();
+    expect(mockSignQsdmTextMessage).not.toHaveBeenCalled();
+    expect(mockSubmitQsdmWalletTransferIntent).not.toHaveBeenCalled();
+  });
+
+  it('keeps signing when the release feed cannot be read', async () => {
+    await handleWalletProviderRequest(request('qsdm_requestAccounts'), options);
+    (dialog.showMessageBox as jest.Mock).mockClear();
+    mockGetHiveVersionPolicyStatus.mockResolvedValue({
+      compatible: false,
+      reason: 'manifest-unavailable',
+    });
+
+    await expect(
+      handleWalletProviderRequest(
+        request('qsdm_signMessage', { message: 'ownership challenge' }),
+        options
+      )
+    ).resolves.toEqual(expect.objectContaining({ signature: 'signature' }));
+    expect(mockSignQsdmTextMessage).toHaveBeenCalledWith('ownership challenge');
+    expect(dialog.showMessageBox).toHaveBeenCalledTimes(1);
   });
 
   it('answers a failed request without local paths', async () => {

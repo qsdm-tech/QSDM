@@ -15,7 +15,7 @@ import {
   getQsdmTaskActionSender,
 } from './qsdmTaskActionSigner';
 import { assertQsdmCanonicalChainSafety } from './qsdmCanonicalChain';
-import { signQsdmMessageWithCli } from './qsdmTaskActions';
+import { signQsdmReferralEnvelopeWithCli } from './qsdmTaskActions';
 
 type UnsignedReferralEnvelope = {
   id: string;
@@ -142,7 +142,7 @@ export const registerQsdmReferral = async ({
     installId,
   });
   const canonicalEnvelope = JSON.stringify(unsignedEnvelope);
-  const signed = await signQsdmMessageWithCli(canonicalEnvelope);
+  const signed = await signQsdmReferralEnvelopeWithCli(canonicalEnvelope);
 
   if (signed.address.toLowerCase() !== referred) {
     throw new Error(

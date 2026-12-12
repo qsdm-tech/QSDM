@@ -421,6 +421,7 @@ field-by-field flag parsing — the user supplies an unsigned
 envelope, the CLI signs and prints the signed envelope on stdout).
 Replaces the current "construct canonical JSON by hand and pipe
 through `qsdmcli wallet sign --message-file -`" path.
+Now use `qsdmcli wallet sign-tx`; `wallet sign` refuses that JSON.
 
 ## 6. Migration runbook
 

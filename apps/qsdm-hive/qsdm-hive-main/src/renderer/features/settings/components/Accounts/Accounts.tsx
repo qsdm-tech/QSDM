@@ -13,24 +13,24 @@ export function Accounts() {
   const [showLegacyProfiles, setShowLegacyProfiles] = useState(!isQsdmNative);
 
   return (
-    <div className="flex flex-col h-full text-white">
+    <div className="flex min-h-full shrink-0 flex-col text-white">
       <SectionHeader title="Wallet" />
       {isQsdmNative && <QsdmWalletPanel />}
       {isQsdmNative && (
-        <div className="w-[90%] pb-4">
+        <div className="w-full pt-3 pb-1">
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
+            <div className="flex flex-wrap items-baseline gap-x-3">
               <div className="text-sm font-semibold text-finnieGray-secondary">
                 Advanced legacy Hive profiles
               </div>
-              <div className="pt-1 text-xs text-finnieGray-secondary">
+              <div className="text-xs text-finnieGray-secondary">
                 Local profile keys are separate from the QSDM signer wallet.
               </div>
             </div>
             <Button
               label={showLegacyProfiles ? 'Hide Profiles' : 'Show Profiles'}
               onClick={() => setShowLegacyProfiles((value) => !value)}
-              className="h-9 w-32"
+              className="h-8 w-32 text-xs"
             />
           </div>
         </div>

@@ -235,7 +235,7 @@ ADDR="$(./qsdmcli wallet show --in ~/.qsdm/wallet.json | awk '/^address/{print $
 # was edited after encryption.
 ```
 
-### 5d. Sign an arbitrary message (e.g., a transaction envelope)
+### 5d. Sign a message
 
 ```bash
 echo -n '{"sender":"0xabc","amount":100}' \
@@ -243,8 +243,8 @@ echo -n '{"sender":"0xabc","amount":100}' \
 # Stdout: hex ML-DSA-87 signature (4627 bytes).
 ```
 
-Browser equivalent: the **Sign message** tab on `qsdm.tech/wallet/` does
-exactly the same thing for short UTF-8 messages.
+`wallet sign` refuses the exact signing bytes of a QSDM transaction or action;
+use the matching `sign-*` command for those.
 
 ---
 
@@ -290,7 +290,7 @@ That page also shows **Confirm with QSDM Hive** and opens the
 Why the deep-link path remains supported:
 
 - QSDM Hive registers the `qsdm-hive://` protocol.
-- `qsdmcli wallet sign` already signs arbitrary messages with ML-DSA-87.
+- Hive signs the Sky Fang challenge text locally with the wallet's ML-DSA-87 key.
 - The private key stays in the local wallet/keystore; Sky Fang never sees it.
 - It also works when the browser extension is not installed.
 

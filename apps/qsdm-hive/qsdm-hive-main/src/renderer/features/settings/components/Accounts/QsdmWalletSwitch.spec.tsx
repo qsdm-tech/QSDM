@@ -273,7 +273,9 @@ const emitWalletChanged = (address: string) => {
 };
 
 const walletRow = (label: string) =>
-  screen.getByText(label).closest('.py-3') as HTMLElement;
+  screen
+    .getByText(label)
+    .closest('[data-testid="qsdm-wallet-row"]') as HTMLElement;
 
 const balanceCard = () =>
   screen.getByText('Balance').parentElement as HTMLElement;
