@@ -176,6 +176,13 @@ try {
 }
 ```
 
+QSDM Hive 1.4.30 and later sign plain text only with `qsdm_signMessage`. Hive
+checks the message before its own approval window opens. When it refuses one,
+Hive shows no approval and signs nothing, and the request rejects with an
+`Error` whose message is Hive's refusal text. That text begins
+`QSDM Hive signs plain text only.`, says which messages Hive does not sign, and
+ends `Nothing was signed.`
+
 ## Verification
 
 The background worker's approval flow for website requests and its read-only

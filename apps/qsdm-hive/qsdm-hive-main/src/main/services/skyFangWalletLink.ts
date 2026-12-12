@@ -5,7 +5,7 @@ import {
   QsdmSkyFangLinkResponse,
 } from 'models/api/qsdm';
 
-import { signQsdmMessageWithCli } from './qsdmTaskActions';
+import { signQsdmTextMessage } from './qsdmTaskActions';
 
 type SkyFangLinkChallenge = {
   code?: string;
@@ -113,7 +113,7 @@ export const linkSkyFangWalletByCode = async ({
     );
     const challenge = challengeResponse.data || {};
     const message = validateChallenge(challenge, code);
-    const signed = await signQsdmMessageWithCli(message);
+    const signed = await signQsdmTextMessage(message);
 
     const submitResponse = await axios.post<SkyFangLinkSubmitResponse>(
       submitUrl,

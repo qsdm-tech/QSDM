@@ -74,6 +74,7 @@
 >   self-custody envelope signing). CLI users today can still
 >   sign the canonical JSON via `qsdmcli wallet sign
 >   --message-file -` and assemble the envelope themselves.
+>   Now use `qsdmcli wallet sign-tx`; `wallet sign` refuses this JSON.
 > - Cosign-signed `v0.4.0` release tag (binaries +
 >   `release-container.yml`).
 > - production deploy (still serving v0.3.3-s91; no

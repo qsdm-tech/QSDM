@@ -35,7 +35,7 @@ const walletAddresses = async (p: Page) =>
     );
 
 const walletRow = (p: Page, address: string): Locator =>
-  p.locator('div.py-3', {
+  p.locator('[data-testid="qsdm-wallet-row"]', {
     has: p.locator(`div.font-mono[title="${address}"]`),
   });
 
@@ -53,10 +53,13 @@ const activeWallet = async (p: Page) => {
   return null;
 };
 
-const createWallet = async (p: Page, passphrase: string) => {
-  await p
-    .getByRole('button', { name: 'Create New Wallet', exact: true })
-    .click();
+// Create New Wallet opens its own window; pass opened when the test opened it already.
+const createWallet = async (p: Page, passphrase: string, opened = false) => {
+  if (!opened) {
+    await p
+      .getByRole('button', { name: 'Create New Wallet', exact: true })
+      .click();
+  }
   await p.locator('#qsdm-new-passphrase').fill(passphrase);
   await p.locator('#qsdm-confirm-passphrase').fill(passphrase);
   await p.getByRole('button', { name: 'Create Wallet', exact: true }).click();
@@ -129,7 +132,7 @@ test('wallet switch: a second wallet, then Use This Wallet', async () => {
   });
   await expect(switchNow).toBeVisible();
   await switchNow.uncheck();
-  await createWallet(page, PASSPHRASE_2);
+  await createWallet(page, PASSPHRASE_2, true);
 
   await expect.poll(async () => (await walletAddresses(page)).length).toBe(2);
   const second = (await walletAddresses(page)).find((a) => a !== first);

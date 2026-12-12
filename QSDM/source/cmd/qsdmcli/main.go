@@ -394,7 +394,7 @@ self-custody wallet (no server keys; ML-DSA-87 keypair generated locally):
   wallet sign-token-tx [--tx-file F] (--nonce N | --auto-nonce) [--fee-dust N]
                                       Sign a QSDM-20 token transaction; prints
                                       the body for 'qsdm20 submit'.
-  wallet sign [--in PATH] [--passphrase-file FILE] (--message HEX | --message-file PATH)
+  wallet sign [--in PATH] [--passphrase-file FILE] [--raw-digest | --text] (--message HEX | --message-file PATH)
                                       ML-DSA-87 signature over the supplied
                                       bytes. Output: hex on stdout, status
                                       summary on stderr.
