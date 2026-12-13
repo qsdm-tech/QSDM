@@ -9,15 +9,15 @@ All downloads are linked from **[qsdm.tech/download.html](https://qsdm.tech/down
 
 | Product | Version | Platform | File | Size | SHA-256 |
 |---|---|---|---|---|---|
-| QSDM Hive | 1.4.29 | Windows x64 | `qsdm-hive-1.4.29-win-x64.exe` | 130.2 MB | `fe902de4f5634b03e7ac576399dbbe3fd189ebcbf94cdfeef875db450b17e1cd` |
-| QSDM Hive | 1.4.29 | Linux x86-64 | `qsdm-hive-1.4.29-linux-x86_64.AppImage` | 163.8 MB | `a0ec95d5757f695be3fd35b54492ac4ba93490b01d5972d1a5bd32d41c981553` |
-| QSDM Hive | 1.4.29 | Linux x86-64 | `qsdm-hive-1.4.29-linux-x64.tar.gz` | 155.0 MB | `c961515bc16654c21d578ffad76bd3b69ff750c88c0ac0957e4928817f9ae323` |
+| QSDM Hive | 1.4.30 | Windows x64 | `qsdm-hive-1.4.30-win-x64.exe` | 130.2 MB | `d7db26d43c9ae5aaac34cf105972accb3a51fc47baecc06752b147233cb7df26` |
+| QSDM Hive | 1.4.30 | Linux x86-64 | `qsdm-hive-1.4.30-linux-x86_64.AppImage` | 163.8 MB | `09d2db69db932a1c6f53bb9ba67240ed5fb9ad17fec4959ed484aa7121f643d9` |
+| QSDM Hive | 1.4.30 | Linux x86-64 | `qsdm-hive-1.4.30-linux-x64.tar.gz` | 155.0 MB | `a626ec53a0bcc9da935d7de84f853c988aba41b9138d4829509a96275768968b` |
 | QSDM Hive | 1.4.29 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.29-mac-universal.dmg` | 247.9 MB | `b6d556e08ab85af5974b4d9fd5faea939b8c372624ebacd19ad771eb05b3e5ce` |
 | QSDM Hive | 1.4.29 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.29-mac-universal.zip` | 247.4 MB | `cab935c0ad3dd3b8f5464e774a7f9cc9b510a7fda9d807d9d8525fde0dd7ed4b` |
 
-Hive 1.4.29 (published 2 December 2026) is served from the release channel
+Hive 1.4.30 (published 12 December 2026) is served from the release channel
 `https://qsdm.tech/downloads/hive-v2/`, together with checksum files
-(`SHA256SUMS-win.txt`, `qsdm-hive-1.4.29-linux-SHA256SUMS.txt`) and the signed
+(`SHA256SUMS-win.txt`, `qsdm-hive-1.4.30-linux-SHA256SUMS.txt`) and the signed
 release manifests (`qsdm-hive-release-windows-v2.json`,
 `qsdm-hive-release-linux-v2.json`).
 
@@ -47,9 +47,9 @@ the producer's exact `qsdm`. The one-command installer,
 needs 6 GB of RAM. See [Run a full node](RUN_A_FULL_NODE.md).
 
 > [!IMPORTANT]
-> **Upgrading from Hive 1.4.20 (Windows) or 1.4.17 (Linux):** install 1.4.29 by
+> **Upgrading from Hive 1.4.20 (Windows) or 1.4.17 (Linux):** install 1.4.30 by
 > hand once. Those versions trust the previous release key, which was rotated, so
-> they cannot verify 1.4.29 on their own. Your wallet and settings are kept.
+> they cannot verify 1.4.30 on their own. Your wallet and settings are kept.
 > Hive 1.4.17 stopped working after 9 November 2026; 1.4.20 stops after
 > 19 December 2026.
 
@@ -61,14 +61,14 @@ not match, delete the file and download it again from qsdm.tech.
 **Windows (PowerShell):**
 
 ```powershell
-Get-FileHash -Algorithm SHA256 .\qsdm-hive-1.4.29-win-x64.exe
+Get-FileHash -Algorithm SHA256 .\qsdm-hive-1.4.30-win-x64.exe
 ```
 
 **Linux:**
 
 ```bash
-curl -fsSLO https://qsdm.tech/downloads/hive-v2/qsdm-hive-1.4.29-linux-SHA256SUMS.txt
-sha256sum -c --ignore-missing qsdm-hive-1.4.29-linux-SHA256SUMS.txt
+curl -fsSLO https://qsdm.tech/downloads/hive-v2/qsdm-hive-1.4.30-linux-SHA256SUMS.txt
+sha256sum -c --ignore-missing qsdm-hive-1.4.30-linux-SHA256SUMS.txt
 ```
 
 **macOS (Terminal):**
