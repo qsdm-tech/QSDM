@@ -15,7 +15,7 @@
 //
 //   :7700 — tunnel ingress (Caddy → https://relay.qsdm.tech)
 //   :7710 — public miner traffic (Caddy → https://attest.qsdm.tech)
-//   :7720 — operator metrics (bound to localhost only)
+//   127.0.0.1:7720 — operator metrics (localhost only by default)
 //
 // Boot sequence:
 //

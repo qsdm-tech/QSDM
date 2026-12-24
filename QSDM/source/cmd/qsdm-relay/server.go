@@ -13,7 +13,7 @@ package main
 //     forwarded into the matching tunnel session via a
 //     fresh yamux stream. Caddy in front terminates TLS.
 //
-//   - metricsSrv (default :7720): operator-only OpenMetrics
+//   - metricsSrv (default 127.0.0.1:7720): operator-only OpenMetrics
 //     + JSON /info + /healthz. NEVER exposed publicly.
 //
 // Splitting them into three servers (rather than virtual-
