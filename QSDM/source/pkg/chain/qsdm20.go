@@ -60,6 +60,11 @@ const (
 	// sender signed and cannot be changed by whoever relays the transaction.
 	QSDM20TxIDPrefix = "qsdm20-"
 
+	// QSDM20MinFeeDust is the lowest fee a token transaction may pay, in dust
+	// (QSDM_20.md, "Fee"): the floor a relayed CELL transfer pays. A lower fee
+	// is refused by the submit API, at admission and in a block.
+	QSDM20MinFeeDust uint64 = 100
+
 	// Field rules (QSDM_20.md, "Field rules").
 	qsdm20MaxSymbolLen = 12
 	qsdm20MaxNameLen   = 48
@@ -470,6 +475,14 @@ func qsdm20FeeDust(fee float64) (uint64, error) {
 	return d, nil
 }
 
+// checkQSDM20MinFee refuses a fee below QSDM20MinFeeDust.
+func checkQSDM20MinFee(feeDust uint64) error {
+	if feeDust < QSDM20MinFeeDust {
+		return qsdm20FieldError("fee of %d dust is below the %d dust minimum", feeDust, QSDM20MinFeeDust)
+	}
+	return nil
+}
+
 // decodeQSDM20Tx checks everything but the signature and returns the action
 // and the signing digest.
 func decodeQSDM20Tx(tx *mempool.Tx) (QSDM20Action, []byte, error) {
@@ -487,6 +500,9 @@ func decodeQSDM20Tx(tx *mempool.Tx) (QSDM20Action, []byte, error) {
 	}
 	feeDust, err := qsdm20FeeDust(tx.Fee)
 	if err != nil {
+		return QSDM20Action{}, nil, err
+	}
+	if err := checkQSDM20MinFee(feeDust); err != nil {
 		return QSDM20Action{}, nil, err
 	}
 	a, err := DecodeQSDM20Payload(tx.Payload)

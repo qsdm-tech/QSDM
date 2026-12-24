@@ -27,7 +27,7 @@ func TestQSDM20SubmitThroughRecoveryProducer(t *testing.T) {
 	rig := newQSDM20APIRig(t, activation)
 	t.Cleanup(rig.pool.Stop)
 	wallet := rig.wallet(1)
-	body, err := json.Marshal(wallet.request(t, 0, 0, createAction("WIRE", "10", "10", "none", "")))
+	body, err := json.Marshal(wallet.request(t, 0, 100, createAction("WIRE", "10", "10", "none", "")))
 	if err != nil {
 		t.Fatal(err)
 	}

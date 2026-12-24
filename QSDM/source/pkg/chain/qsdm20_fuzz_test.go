@@ -251,6 +251,11 @@ func FuzzVerifyQSDM20Tx(f *testing.F) {
 				t.Fatalf("accepted sender %q, which is not the signing key", sender)
 			}
 			return
+		case feeDust < QSDM20MinFeeDust:
+			if !errors.Is(err, ErrQSDM20Field) {
+				t.Fatalf("a fee of %d dust gave %v", feeDust, err)
+			}
+			return
 		case err != nil:
 			t.Fatalf("rejected a well-formed action signed by its sender: %v", err)
 		}

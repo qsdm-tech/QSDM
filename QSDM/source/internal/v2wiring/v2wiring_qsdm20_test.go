@@ -34,11 +34,11 @@ func newQSDM20WireWallet(t *testing.T) qsdm20WireWallet {
 func (w qsdm20WireWallet) tx(t *testing.T, nonce uint64, a chain.QSDM20Action) *mempool.Tx {
 	t.Helper()
 	sig := make([]byte, mldsa87.SignatureSize)
-	if err := mldsa87.SignTo(w.private, chain.QSDM20SigningDigest(w.address, nonce, 0, a), nil, true, sig); err != nil {
+	if err := mldsa87.SignTo(w.private, chain.QSDM20SigningDigest(w.address, nonce, chain.QSDM20MinFeeDust, a), nil, true, sig); err != nil {
 		t.Fatal(err)
 	}
 	tx, err := api.QSDM20TxFromRequest(api.QSDM20SubmitRequest{
-		Sender: w.address, Nonce: nonce, Payload: a,
+		Sender: w.address, Nonce: nonce, FeeDust: chain.QSDM20MinFeeDust, Payload: a,
 		PublicKey: hex.EncodeToString(w.pub), Signature: hex.EncodeToString(sig),
 	})
 	if err != nil {
