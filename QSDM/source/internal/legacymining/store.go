@@ -35,6 +35,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -325,6 +326,37 @@ func (s *SQLiteStore) Pending() ([]Record, error) {
 	if err != nil {
 		return nil, err
 	}
+	return out, nil
+}
+
+// Recent returns the newest proofs, paid or not, in the order they were stored:
+// every row back to the first one accepted more than depth blocks below the
+// newest row. Rows are never deleted, so rowid order is insertion order and only
+// those rows are read, whatever the size of the table.
+func (s *SQLiteStore) Recent(depth uint64) ([]Record, error) {
+	var out []Record
+	err := s.inTx(func(tx *sql.Tx) error {
+		rows, err := tx.Query(`SELECT ` + storeRecordColumns + ` FROM proofs ORDER BY rowid DESC`)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			r, err := storeScanRecord(rows)
+			if err != nil {
+				return err
+			}
+			if len(out) > 0 && r.AcceptTip+depth < out[0].AcceptTip {
+				return nil
+			}
+			out = append(out, r)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, err
+	}
+	slices.Reverse(out)
 	return out, nil
 }
 
