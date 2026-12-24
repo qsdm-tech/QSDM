@@ -592,8 +592,20 @@ func (c *Coordinator) BindSettlementForMother(motherID string, request Settlemen
 	return binding, nil
 }
 
+// SettlementProofMaxAge is how long a pending proof is handed out after its
+// window ended. The chain refuses a proof whose window ended more than 24 hours
+// before the signed action, so an older one can never settle and would only hold
+// up the receipts behind it. One hour is left for an action already signed.
+const SettlementProofMaxAge = 25 * time.Hour
+
+func settlementProofExpired(proof PoolProof, now time.Time) bool {
+	end, err := time.Parse(time.RFC3339Nano, proof.WindowEnd)
+	return err == nil && now.Sub(end) > SettlementProofMaxAge
+}
+
 // LatestSettlementProof returns the same pending proof until the Mother Hive
-// acknowledges that exact proof after a successful chain commit.
+// acknowledges that exact proof after a successful chain commit, discards it
+// after a refusal, or it is too old for the chain (SettlementProofMaxAge).
 func (c *Coordinator) LatestSettlementProof(resource ResourceKind, now time.Time) (PoolProof, error) {
 	return c.LatestSettlementProofForMother(LegacyMotherID, resource, now)
 }
@@ -612,7 +624,7 @@ func (c *Coordinator) LatestSettlementProofForMother(motherID string, resource R
 	defer c.mu.Unlock()
 
 	tenant := settlementTenant(c.settlement, motherID)
-	if pending, ok := tenant.Pending[resource]; ok {
+	if pending, ok := tenant.Pending[resource]; ok && !settlementProofExpired(pending, now) {
 		pending.ReceiptIDs = append([]string(nil), pending.ReceiptIDs...)
 		return pending, nil
 	}
@@ -728,4 +740,52 @@ func (c *Coordinator) AcknowledgeSettlementProofForMother(motherID string, reque
 	}
 	c.settlement = next
 	return acknowledgement, nil
+}
+
+// DiscardSettlementProof drops a pending proof that the chain refused.
+func (c *Coordinator) DiscardSettlementProof(request SettlementDiscardRequest) (SettlementDiscardResponse, error) {
+	return c.DiscardSettlementProofForMother(LegacyMotherID, request)
+}
+
+// DiscardSettlementProofForMother drops the tenant's pending proof and leaves
+// its receipts unconsumed, so the next proof can include them again. It cannot
+// pay a receipt twice: the chain records every settled receipt and refuses a
+// proof that repeats one. A committed proof must be acknowledged instead.
+func (c *Coordinator) DiscardSettlementProofForMother(motherID string, request SettlementDiscardRequest) (SettlementDiscardResponse, error) {
+	motherID = normalizeReceiptMotherID(motherID)
+	if !validMotherTenantID(motherID) {
+		return SettlementDiscardResponse{}, errors.New("Mother Hive identity is invalid")
+	}
+	if strings.TrimSpace(request.Version) != SettlementProtocolVersion {
+		return SettlementDiscardResponse{}, fmt.Errorf("settlement discard version must be %q", SettlementProtocolVersion)
+	}
+	proofID := strings.ToLower(strings.TrimSpace(request.ProofID))
+	if decoded, err := hex.DecodeString(proofID); err != nil || len(decoded) != sha256.Size {
+		return SettlementDiscardResponse{}, errors.New("settlement discard proof id is invalid")
+	}
+
+	c.settlePersistMu.Lock()
+	defer c.settlePersistMu.Unlock()
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tenant := settlementTenant(c.settlement, motherID)
+	for resource, proof := range tenant.Pending {
+		if !strings.EqualFold(proof.ProofID, proofID) {
+			continue
+		}
+		next := cloneSettlementState(c.settlement)
+		delete(tenant.Pending, resource)
+		next.Tenants[motherID] = tenant
+		if err := saveSettlementState(c.settlementPath(), next); err != nil {
+			return SettlementDiscardResponse{}, fmt.Errorf("persist Relay settlement discard: %w", err)
+		}
+		c.settlement = next
+		return SettlementDiscardResponse{
+			OK:               true,
+			ProofID:          proofID,
+			Resource:         resource,
+			ReleasedReceipts: len(proof.ReceiptIDs),
+		}, nil
+	}
+	return SettlementDiscardResponse{}, errSettlementProofNotFound
 }
