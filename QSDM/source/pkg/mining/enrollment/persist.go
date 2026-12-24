@@ -45,6 +45,9 @@ import (
 	"github.com/blackbeardONE/QSDM/pkg/fileutil"
 )
 
+// writeFileAtomic is a variable so a test can stop Save between its writes.
+var writeFileAtomic = fileutil.WriteFileAtomic
+
 // stateSnapshot is the on-disk shape of an InMemoryState.
 // Exported field names use JSON tags so the file format is
 // stable across the InMemoryState struct's internal layout
@@ -95,11 +98,14 @@ func (s *InMemoryState) Save(path string) error {
 	if err != nil {
 		return fmt.Errorf("enrollment: marshal snapshot: %w", err)
 	}
-	if err := fileutil.WriteFileAtomic(path+".last-good", data, 0o644); err != nil {
-		return fmt.Errorf("enrollment: save last-good %s: %w", path, err)
-	}
-	if err := fileutil.WriteFileAtomic(path, data, 0o644); err != nil {
+	// The main file first: Load reads the backup only when the main file
+	// does not parse, so a crash between the two writes must not leave the
+	// newer state in the backup alone.
+	if err := writeFileAtomic(path, data, 0o644); err != nil {
 		return fmt.Errorf("enrollment: save %s: %w", path, err)
+	}
+	if err := writeFileAtomic(path+".last-good", data, 0o644); err != nil {
+		return fmt.Errorf("enrollment: save last-good %s: %w", path, err)
 	}
 	return nil
 }

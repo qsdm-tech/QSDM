@@ -632,6 +632,30 @@ func TestHL1RequireFinalNewline(t *testing.T) {
 	}
 }
 
+func TestHL1RequireChainForAccounts(t *testing.T) {
+	dir := t.TempDir()
+	accounts, journal := filepath.Join(dir, "qsdm_accounts.json"), filepath.Join(dir, "qsdm_chain.ndjson")
+	if err := hl1RequireChainForAccounts(hl1OSFS{}, accounts, journal, 0); err != nil {
+		t.Fatalf("a fresh node (no files) was refused: %v", err)
+	}
+	hl1WriteFile(t, accounts, "[]")
+	if err := hl1RequireChainForAccounts(hl1OSFS{}, accounts, journal, 3); err != nil {
+		t.Fatalf("a node with blocks and accounts was refused: %v", err)
+	}
+	if err := hl1RequireChainForAccounts(hl1OSFS{}, accounts, journal, 0); err == nil {
+		t.Fatal("an accounts file without any block was accepted")
+	}
+	// An empty journal is the same as a missing one.
+	hl1WriteFile(t, journal, "")
+	blocks, err := chain.LoadChainNDJSON(journal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hl1RequireChainForAccounts(hl1OSFS{}, accounts, journal, len(blocks)); err == nil {
+		t.Fatal("an accounts file with an empty journal was accepted")
+	}
+}
+
 func hl1Chain(n int) []*chain.Block {
 	var out []*chain.Block
 	prev := ""

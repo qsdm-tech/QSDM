@@ -258,6 +258,7 @@ func (c *Coordinator) Handler() http.Handler {
 	mux.HandleFunc("/v1/status", c.handleStatus)
 	mux.HandleFunc("/v1/settlement/bind", c.handleSettlementBind)
 	mux.HandleFunc("/v1/proofs/ack", c.handleSettlementAck)
+	mux.HandleFunc("/v1/proofs/discard", c.handleSettlementDiscard)
 	mux.HandleFunc("/v1/proofs/latest", c.handleLatestProof)
 	return mux
 }
@@ -629,6 +630,35 @@ func (c *Coordinator) handleSettlementAck(w http.ResponseWriter, r *http.Request
 		return
 	}
 	result, err := c.AcknowledgeSettlementProofForMother(authentication.MotherID, request, time.Now().UTC())
+	if err != nil {
+		status := http.StatusBadRequest
+		if errors.Is(err, errSettlementProofNotFound) {
+			status = http.StatusNotFound
+		}
+		writePoolError(w, status, err.Error())
+		return
+	}
+	c.markMotherSeen(authentication.MotherID)
+	writePoolJSON(w, http.StatusOK, result)
+}
+
+// handleSettlementDiscard drops a pending proof that the chain refused, for the
+// authenticated Mother Hive only.
+func (c *Coordinator) handleSettlementDiscard(w http.ResponseWriter, r *http.Request) {
+	body, _, authentication, ok := c.authenticateMother(w, r)
+	if !ok {
+		return
+	}
+	if r.Method != http.MethodPost {
+		writePoolError(w, http.StatusMethodNotAllowed, "method not allowed")
+		return
+	}
+	var request SettlementDiscardRequest
+	if err := decodePoolJSON(body, &request); err != nil {
+		writePoolError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	result, err := c.DiscardSettlementProofForMother(authentication.MotherID, request)
 	if err != nil {
 		status := http.StatusBadRequest
 		if errors.Is(err, errSettlementProofNotFound) {

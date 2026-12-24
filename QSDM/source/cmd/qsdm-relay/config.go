@@ -55,7 +55,7 @@ type Config struct {
 	ProxyListenAddr string
 
 	// MetricsListenAddr is the [host]:port for /metrics +
-	// /info + /healthz. Default ":7720". Operator-only —
+	// /info + /healthz. Default "127.0.0.1:7720". Operator-only —
 	// NEVER expose to the public internet.
 	MetricsListenAddr string
 
@@ -183,6 +183,6 @@ func (c *Config) applyDefaults() {
 		c.ProxyListenAddr = ":7710"
 	}
 	if c.MetricsListenAddr == "" {
-		c.MetricsListenAddr = ":7720"
+		c.MetricsListenAddr = "127.0.0.1:7720"
 	}
 }

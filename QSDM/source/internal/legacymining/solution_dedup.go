@@ -21,10 +21,10 @@ package legacymining
 // Memory: a proof is accepted only while its height is within
 // mining.GraceWindow blocks of the accept tip (Verifier, the stale-height
 // check), so only the solutions of the newest SolutionKeepHeights work heights
-// are kept. The index is in memory and seeded from the unpaid rows on the first
-// Accept. A paid row of the last few heights is missing only after a
-// restart, and a restart with its start-up quiet period takes far longer than
-// GraceWindow blocks, after which those solutions are stale anyway.
+// are kept. The index is in memory and seeded on the first Accept from the
+// unpaid rows and from the newest rows of any state, so a restart does not
+// forget a solution that was already paid. The start-up quiet period alone
+// (QuietSeals blocks against GraceWindow) would leave a margin of one block.
 
 import (
 	"fmt"
@@ -62,13 +62,19 @@ type SolutionDedupStore struct {
 	seedErr error
 }
 
+// recentStore is a store that can list its newest rows, paid ones included
+// (SQLiteStore).
+type recentStore interface {
+	Recent(depth uint64) ([]Record, error)
+}
+
 // NewSolutionDedupStore wraps inner. The index is seeded from inner's unpaid
-// rows on the first Accept, when the store is open.
+// and newest rows on the first Accept, when the store is open.
 func NewSolutionDedupStore(inner Store) *SolutionDedupStore {
 	return &SolutionDedupStore{Store: inner, seen: make(map[solutionKey]ProofID)}
 }
 
-// seedLocked indexes the unpaid rows once. A failure leaves the index unseeded
+// seedLocked indexes the unpaid and the newest rows once. A failure leaves the index unseeded
 // and is kept in seedErr: only the restart edge case in the file comment relies
 // on the seed, and the wrapped store's own Accept reports a broken DB anyway.
 // Call with mu held.
@@ -79,12 +85,21 @@ func (s *SolutionDedupStore) seedLocked() {
 		s.seedErr = fmt.Errorf("legacymining: seed the solution index: %w", err)
 		return
 	}
+	if rs, ok := s.Store.(recentStore); ok {
+		// Twice the kept depth: rows accepted at the same time may be stored
+		// a block out of order.
+		recent, err := rs.Recent(2 * SolutionKeepHeights)
+		if err != nil {
+			s.seedErr = fmt.Errorf("legacymining: seed the solution index with recent rows: %w", err)
+		}
+		rows = append(rows, recent...) // a row in both lists has one key and one proof ID
+	}
 	for _, r := range rows {
 		k, ok := solutionKeyOf(r.ProofJSON)
 		if !ok {
 			continue
 		}
-		if _, dup := s.seen[k]; !dup { // keep the first (Pending is ordered by accept time)
+		if _, dup := s.seen[k]; !dup { // keep the first (both lists are in accept order)
 			s.seen[k] = r.ProofID
 		}
 		if r.AcceptTip > s.maxTip {

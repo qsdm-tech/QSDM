@@ -279,6 +279,20 @@ type SettlementAckResponse struct {
 	AcknowledgedAt   string       `json:"acknowledged_at"`
 }
 
+// SettlementDiscardRequest asks the Relay to drop a pending proof that the
+// chain refused.
+type SettlementDiscardRequest struct {
+	Version string `json:"version"`
+	ProofID string `json:"proof_id"`
+}
+
+type SettlementDiscardResponse struct {
+	OK               bool         `json:"ok"`
+	ProofID          string       `json:"proof_id"`
+	Resource         ResourceKind `json:"resource"`
+	ReleasedReceipts int          `json:"released_receipts"`
+}
+
 type WorkerStatus struct {
 	WorkerID      string       `json:"worker_id"`
 	Hostname      string       `json:"hostname"`

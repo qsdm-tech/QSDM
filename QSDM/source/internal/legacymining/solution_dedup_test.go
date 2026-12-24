@@ -2,6 +2,7 @@ package legacymining
 
 import (
 	"encoding/binary"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -131,6 +132,63 @@ func TestSolutionDedupSeedsFromPendingRows(t *testing.T) {
 	stWantReject(t, s.Accept(sdRecord(t, 3, sdOtherOwner, "node-2", stNonce(2), 0)), KindDuplicate, mining.ReasonDuplicate)
 	if s.SeedErr() != nil {
 		t.Fatalf("seed: %v", s.SeedErr())
+	}
+}
+
+// A paid solution is still known after a restart.
+func TestSolutionDedupRemembersPaidRowsAcrossRestart(t *testing.T) {
+	requireHLSQLite(t)
+	dir := stDir(t)
+	db := stCreate(t, dir)
+	stWindow(t, db, stCfg1, 100)
+	paid := sdRecord(t, 3, stMiner, stNode, stNonce(1), 0)
+	if err := NewSolutionDedupStore(db).Accept(paid); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.MarkPaid([]Payment{{ProofID: paid.ProofID, MinerAddr: stMiner, Height: paid.AcceptTip + 1, TxID: "tx-1"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	db = stReopen(t, db, dir)
+	if ids := stPendingIDs(t, db); len(ids) != 0 {
+		t.Fatalf("test setup: %d unpaid rows, want none", len(ids))
+	}
+	s := NewSolutionDedupStore(db)
+	stWantReject(t, s.Accept(sdRecord(t, 3, sdOtherOwner, "node-2", stNonce(2), 0)), KindDuplicate, mining.ReasonDuplicate)
+	if err := s.SeedErr(); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	if err := s.Accept(sdRecord(t, 4, sdOtherOwner, "node-2", stNonce(3), 0)); err != nil {
+		t.Fatalf("a new solution after the restart: %v", err)
+	}
+}
+
+// Recent stops at the first row older than the asked depth.
+func TestStoreRecentReadsOnlyTheNewestRows(t *testing.T) {
+	db, _ := sdStore(t)
+	if rows, err := db.Recent(10); err != nil || len(rows) != 0 {
+		t.Fatalf("empty store: %d rows, %v", len(rows), err)
+	}
+	var want []ProofID
+	for i, tip := range []uint64{200, 300, 305, 304, 310} {
+		r := sdRecord(t, uint64(i), stMiner, stNode, stNonce(byte(i+1)), tip)
+		if err := db.Accept(r); err != nil {
+			t.Fatal(err)
+		}
+		if tip >= 300 {
+			want = append(want, r.ProofID)
+		}
+	}
+	rows, err := db.Recent(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []ProofID
+	for _, r := range rows {
+		got = append(got, r.ProofID)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("Recent(10) = %x, want %x", got, want)
 	}
 }
 

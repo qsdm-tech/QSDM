@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/hex"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -136,6 +137,10 @@ func TestConfig_DefaultsApplied(t *testing.T) {
 	}
 	if c.TunnelListenAddr == "" || c.ProxyListenAddr == "" || c.MetricsListenAddr == "" {
 		t.Errorf("listen addrs empty after defaults: %+v", c)
+	}
+	host, _, err := net.SplitHostPort(c.MetricsListenAddr)
+	if ip := net.ParseIP(host); err != nil || ip == nil || !ip.IsLoopback() {
+		t.Errorf("default MetricsListenAddr = %q, want a loopback address", c.MetricsListenAddr)
 	}
 }
 

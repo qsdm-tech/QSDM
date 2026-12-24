@@ -319,6 +319,43 @@ func TestValidateRejectsWeakKDF(t *testing.T) {
 	}
 }
 
+func TestValidateBoundsPBKDF2Iterations(t *testing.T) {
+	pub, priv := genKeypair(t)
+	ks, err := EncryptWithRecovery(pub, priv, bytes.Repeat([]byte{7}, RecoveryBytes), []byte("p"))
+	if err != nil {
+		t.Fatalf("EncryptWithRecovery: %v", err)
+	}
+	for _, tc := range []struct {
+		iterations int
+		ok         bool
+	}{
+		{MinPBKDF2Iterations - 1, false},
+		{MinPBKDF2Iterations, true},
+		{MaxPBKDF2Iterations, true},
+		{MaxPBKDF2Iterations + 1, false},
+		{1<<31 - 1, false},
+	} {
+		wallet := ks
+		wallet.KDFParams.Iterations = tc.iterations
+		if err := Validate(wallet); (err == nil) != tc.ok {
+			t.Errorf("wallet with %d iterations: %v, want accepted=%v", tc.iterations, err, tc.ok)
+		}
+		if !tc.ok {
+			// Refused before the key derivation, so this returns at once.
+			if _, err := Decrypt(wallet, []byte("p")); err == nil || err == ErrInvalidPassphrase {
+				t.Errorf("Decrypt with %d iterations: %v, want a refusal", tc.iterations, err)
+			}
+		}
+		recovery := *ks.Recovery
+		recovery.KDFParams.Iterations = tc.iterations
+		withRecovery := ks
+		withRecovery.Recovery = &recovery
+		if err := Validate(withRecovery); (err == nil) != tc.ok {
+			t.Errorf("recovery record with %d iterations: %v, want accepted=%v", tc.iterations, err, tc.ok)
+		}
+	}
+}
+
 func TestValidateRejectsWrongType(t *testing.T) {
 	pub, priv := genKeypair(t)
 	ks, _ := Encrypt(pub, priv, []byte("p"))

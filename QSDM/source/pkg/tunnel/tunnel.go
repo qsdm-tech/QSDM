@@ -70,10 +70,10 @@ const (
 	// MaxAuthSkew is the maximum tolerated difference between
 	// a tunnel client's claimed timestamp and the relay's
 	// wall clock. A 60-second window is generous enough to
-	// cover NTP drift on home machines while small enough to
-	// kill replay windows that matter — the connection itself
-	// is also bound by the live yamux session, so an old auth
-	// header reused after disconnect can't open a new one.
+	// cover NTP drift on home machines. It does not stop a
+	// replay by itself: the same header stays valid until it
+	// expires, so the relay also accepts each header only once
+	// (Registry.useAuthOnce).
 	MaxAuthSkew = 60 * time.Second
 
 	// TunnelEndpoint is the canonical relay-side path that
