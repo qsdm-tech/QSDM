@@ -41,9 +41,15 @@ consensus:
   task_action_signature_activation_height: 625000
   tx_content_root_activation_height: 625000
   enrollment_state_root_activation_height: 625000
+  # The public network's heights (live values: consensus_auth in
+  # https://api.qsdm.tech/api/v1/status); every node of one network must use the
+  # same ones. A private network sets its own.
   # Proof-of-Entanglement parent rules for signed wallet transfers.
-  # 0 = never (default); every validator must use the same height.
-  poe_activation_height: 0
+  # 0 leaves the parent checks off.
+  poe_activation_height: 816600
+  # Edge worker tasks are paid only through verified Relay settlements.
+  # 0 = not enforced.
+  edge_relay_only_activation_height: 833800
 
   # Whose blocks this node may append from other nodes. A node that does not
   # produce blocks itself needs the block-maker schedule (producer_transition)

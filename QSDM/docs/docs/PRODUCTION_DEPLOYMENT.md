@@ -182,13 +182,16 @@ storage:
   type: sqlite
   path: /data/qsdm.db
   compression: zstandard
-  encryption: aes-gcm
 
 consensus:
   # Proof-of-Entanglement parent rules (2-10 committed parents per signed
   # transfer) apply from this height; 0 = not enforced. Every validator
-  # must use the same value. See PROOF_OF_ENTANGLEMENT.md.
-  poe_activation_height: 0
+  # must use the same value: 816600 on the public network, your own height on
+  # a private one. See PROOF_OF_ENTANGLEMENT.md.
+  poe_activation_height: 816600
+  # Edge worker tasks are paid only through verified Relay settlements from
+  # this height; 833800 on the public network, 0 = not enforced.
+  edge_relay_only_activation_height: 833800
   # A CELL stream open registers an Ed25519 session key; from this height
   # stream opens are refused (streams opened earlier can still settle and
   # close). 0 = never. Every validator must use the same value.

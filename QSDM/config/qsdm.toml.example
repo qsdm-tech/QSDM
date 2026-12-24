@@ -137,10 +137,16 @@ signed_message_activation_height = 0
 task_action_signature_activation_height = 625000
 tx_content_root_activation_height = 625000
 enrollment_state_root_activation_height = 625000
-# Proof-of-Entanglement parent rules for signed wallet transfers. 0 = never
-# (the default). Set the same future height on every validator only after the
-# wallets that send real parents (GET /api/v1/chain/parents) are released.
-poe_activation_height = 0
+# Heights below are the public network's; every node of one network must use
+# the same values. The live network shows its own under consensus_auth in
+# https://api.qsdm.tech/api/v1/status. A private network sets its own heights.
+#
+# Proof-of-Entanglement parent rules for signed wallet transfers. 0 leaves the
+# parent checks off: transfers without parents, or with false ones, are accepted.
+poe_activation_height = 816600
+# From this height the edge worker tasks are paid only through verified Relay
+# settlements. 0 = not enforced.
+edge_relay_only_activation_height = 833800
 # Ed25519 stream session keys: from this height a CELL stream open
 # (qsdm/streams/v1), which registers an Ed25519 usage-receipt session key, is
 # refused; streams opened below it can still take receipts, settle and close.
