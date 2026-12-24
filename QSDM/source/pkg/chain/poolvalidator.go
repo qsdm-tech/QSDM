@@ -12,7 +12,7 @@ import (
 type TxValidator struct {
 	mu       sync.RWMutex
 	accounts *AccountStore
-	pending  map[string]uint64  // address -> highest pending nonce (accounts nonce + queued count)
+	pending  map[string]uint64  // address -> next nonce after its pending txs
 	reserved map[string]float64 // address -> total amount+fee reserved by pending txs
 }
 
@@ -80,11 +80,52 @@ func (tv *TxValidator) Accept(tx *mempool.Tx) {
 	tv.reserved[tx.Sender] += tx.Amount + tx.Fee
 }
 
-// Remove clears a transaction from pending tracking (e.g. after block inclusion or eviction).
+// Sync sets a sender's pending nonce and reserved amount from the committed
+// account and the transactions the pool holds now. A transaction that left the
+// pool, committed or not, no longer holds a nonce or an amount: without this, one
+// that was evicted blocked its sender on this node until a restart.
+func (tv *TxValidator) Sync(pool *mempool.Mempool, sender string) {
+	if pool == nil {
+		return
+	}
+	tv.mu.Lock()
+	defer tv.mu.Unlock()
+
+	var next uint64
+	if acc, ok := tv.accounts.Get(sender); ok {
+		next = acc.Nonce
+	}
+	committed := next
+	nonces := make(map[uint64]bool)
+	var reserved float64
+	for _, tx := range pool.SenderTxs(sender) {
+		if tx.Nonce >= committed {
+			nonces[tx.Nonce] = true
+			reserved += tx.Amount + tx.Fee
+		}
+	}
+	for nonces[next] {
+		next++
+	}
+	delete(tv.pending, sender)
+	delete(tv.reserved, sender)
+	if next > committed {
+		tv.pending[sender] = next
+	}
+	if reserved > 0 {
+		tv.reserved[sender] = reserved
+	}
+}
+
+// Remove clears a transaction from pending tracking (e.g. after eviction): it
+// releases both its nonce and its reserved amount.
 func (tv *TxValidator) Remove(tx *mempool.Tx) {
 	tv.mu.Lock()
 	defer tv.mu.Unlock()
 
+	if tv.pending[tx.Sender] > tx.Nonce {
+		tv.pending[tx.Sender] = tx.Nonce
+	}
 	tv.reserved[tx.Sender] -= tx.Amount + tx.Fee
 	if tv.reserved[tx.Sender] <= 0 {
 		delete(tv.reserved, tx.Sender)
@@ -99,32 +140,30 @@ func (tv *TxValidator) Reset() {
 	tv.reserved = make(map[string]float64)
 }
 
-// ValidateAndAdd validates a transaction and, if valid, adds it to the mempool.
+// ValidateAndAdd validates a transaction against what the pool holds now and,
+// if valid, adds it to the mempool.
 func (tv *TxValidator) ValidateAndAdd(pool *mempool.Mempool, tx *mempool.Tx) error {
+	tv.Sync(pool, tx.Sender)
 	if err := tv.Validate(tx); err != nil {
 		return err
 	}
 	if err := pool.Add(tx); err != nil {
 		return err
 	}
-	tv.Accept(tx)
+	tv.Sync(pool, tx.Sender)
 	return nil
 }
 
 // PendingNonce returns the next expected nonce for an address (including queued txs).
 func (tv *TxValidator) PendingNonce(address string) uint64 {
 	tv.mu.RLock()
-	if n, ok := tv.pending[address]; ok {
-		tv.mu.RUnlock()
-		return n
-	}
+	next := tv.pending[address]
 	tv.mu.RUnlock()
 
-	acc, ok := tv.accounts.Get(address)
-	if !ok {
-		return 0
+	if acc, ok := tv.accounts.Get(address); ok && acc.Nonce > next {
+		return acc.Nonce
 	}
-	return acc.Nonce
+	return next
 }
 
 // ReservedBalance returns the total amount reserved by pending txs for an address.

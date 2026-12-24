@@ -65,6 +65,7 @@ type Mempool struct {
 	// consensus nonce. Without this guard both can be admitted, but only one
 	// can ever apply, making block contents dependent on heap tie ordering.
 	senderNonces map[string]map[uint64]string
+	bySender     map[string]map[string]*Tx // sender -> tx ID -> *Tx, for SenderTxs
 	cfg          Config
 	admitErr     func(*Tx) error // optional admission gate (e.g. POL); if non-nil, Add returns its error
 	stopCh       chan struct{}
@@ -87,6 +88,7 @@ func New(cfg Config) *Mempool {
 		index:        make(map[string]int),
 		lookup:       make(map[string]*Tx),
 		senderNonces: make(map[string]map[uint64]string),
+		bySender:     make(map[string]map[string]*Tx),
 		cfg:          cfg,
 		stopCh:       make(chan struct{}),
 	}
@@ -284,7 +286,25 @@ func (m *Mempool) pendingNonceLocked(tx *Tx) (string, bool) {
 	return id, ok
 }
 
+// SenderTxs returns the transactions the pool holds from one sender, in no
+// particular order. The caller must not change them.
+func (m *Mempool) SenderTxs(sender string) []*Tx {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	txs := make([]*Tx, 0, len(m.bySender[sender]))
+	for _, tx := range m.bySender[sender] {
+		txs = append(txs, tx)
+	}
+	return txs
+}
+
 func (m *Mempool) trackNonceLocked(tx *Tx) {
+	byID := m.bySender[tx.Sender]
+	if byID == nil {
+		byID = make(map[string]*Tx)
+		m.bySender[tx.Sender] = byID
+	}
+	byID[tx.ID] = tx
 	if !tracksConsensusNonce(tx) {
 		return
 	}
@@ -297,6 +317,12 @@ func (m *Mempool) trackNonceLocked(tx *Tx) {
 }
 
 func (m *Mempool) untrackNonceLocked(tx *Tx) {
+	if byID := m.bySender[tx.Sender]; byID != nil {
+		delete(byID, tx.ID)
+		if len(byID) == 0 {
+			delete(m.bySender, tx.Sender)
+		}
+	}
 	if !tracksConsensusNonce(tx) {
 		return
 	}

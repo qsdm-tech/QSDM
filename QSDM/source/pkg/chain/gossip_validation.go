@@ -103,6 +103,7 @@ func (gv *GossipValidator) HandleIncoming(pool *mempool.Mempool, stx *SignedTx) 
 		return GossipRejected, err
 	}
 
+	gv.txv.Sync(pool, tx.Sender)
 	expected := gv.txv.PendingNonce(tx.Sender)
 	if tx.Nonce < expected {
 		return GossipRejected, localStateRefusal{fmt.Errorf("nonce too low: expected >= %d, got %d", expected, tx.Nonce)}
