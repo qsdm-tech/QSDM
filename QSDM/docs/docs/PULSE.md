@@ -18,8 +18,13 @@ the project runs a pool at [qsdm.tech/pool](https://qsdm.tech/pool).
   to 8 x the network difficulty) and signs a settlement batch with ML-DSA-87.
   The chain checks the batch (an authorized pool, its key, the sequence, the
   proofs it names are escrowed and not settled before) and pays every member
-  directly by share weight. The fee goes to the pool's fee address; balances
-  under the payout floor carry forward; rounding dust goes to the fee address.
+  directly by share weight. The fee goes to the pool's fee address, and so does
+  rounding dust.
+- **Small balances.** A balance under the payout floor carries forward while the
+  member still has shares in the window. If all their shares have left the
+  window first, that balance goes to the pool's fee address as dust. At a floor
+  of 0.1 CELL this is less than 0.1 CELL. A balance at or above the floor is
+  always paid, also after the member has left.
 - **Leave and reclaim.** A member can leave at any time. A reward the pool does
   not settle within 8,640 blocks (about one day) can be reclaimed by the member.
 
