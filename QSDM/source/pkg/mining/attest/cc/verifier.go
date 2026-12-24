@@ -272,7 +272,7 @@ func (v *Verifier) VerifyAttestation(p mining.Proof, now time.Time) error {
 	}
 
 	// Step 4: ECDSA quote signature. Reconstruct the canonical
-	// preimage from the Bundle (challenge fields) plus the
+	// preimage from the Bundle (challenge fields, versions) plus the
 	// enclosing Proof (miner_addr / batch_root / mix_digest)
 	// and verify against the leaf cert's public key.
 	pub, ok := leaf.PublicKey.(*ecdsa.PublicKey)
@@ -294,6 +294,8 @@ func (v *Verifier) VerifyAttestation(p mining.Proof, now time.Time) error {
 		MixDigest:         p.MixDigest,
 		ChallengeSignerID: b.Quote.ChallengeSignerID,
 		ChallengeSig:      csigBytes,
+		FirmwareVer:       b.PCR.FirmwareVer,
+		DriverVer:         b.PCR.DriverVer,
 	})
 	if err != nil {
 		return fmt.Errorf("cc: build preimage: %v: %w",

@@ -2285,11 +2285,15 @@ func main() {
 		// rejects every CC proof is exactly the silent-failure
 		// posture the activation gate exists to prevent.
 		ccCfg, ccErr := cc.LoadVerifierConfig(cc.VerifierConfigOptions{
-			RootPaths:  []string{ccRootsDir},
-			NonceStore: hmacNonceStore,
+			RootPaths: []string{ccRootsDir},
+			// Both are required with a trust anchor: the lowest GPU
+			// firmware and driver versions this node accepts.
+			MinFirmware: strings.TrimSpace(os.Getenv("QSDM_CC_MIN_FIRMWARE")),
+			MinDriver:   strings.TrimSpace(os.Getenv("QSDM_CC_MIN_DRIVER")),
+			NonceStore:  hmacNonceStore,
 		})
 		if ccErr != nil {
-			log.Fatalf("v2 cc verifier config: %v", ccErr)
+			log.Fatalf("v2 cc verifier config (QSDM_CC_ROOTS_DIR, QSDM_CC_MIN_FIRMWARE, QSDM_CC_MIN_DRIVER): %v", ccErr)
 		}
 		if ccCfg != nil {
 			attestProdCfg.CCConfig = ccCfg

@@ -295,6 +295,8 @@ func buildSignedBundle(o BuildOpts, root *TestRoot, leaf *TestKeyPair) (Bundle, 
 		MixDigest:         o.MixDigest,
 		ChallengeSignerID: o.ChallengeSignerID,
 		ChallengeSig:      o.ChallengeSig,
+		FirmwareVer:       o.FirmwareVer,
+		DriverVer:         o.DriverVer,
 	})
 	if err != nil {
 		return Bundle{}, fmt.Errorf("cc: build preimage: %w", err)

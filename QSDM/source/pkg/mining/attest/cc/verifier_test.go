@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"math/big"
 	mathrand "math/rand"
@@ -214,6 +215,59 @@ func TestVerifier_RejectsFutureAttestation(t *testing.T) {
 	err := v.VerifyAttestation(p, now.Add(-30*time.Second))
 	if !errors.Is(err, mining.ErrAttestationStale) {
 		t.Fatalf("want ErrAttestationStale (future), got %v", err)
+	}
+}
+
+// The firmware and driver versions are inside the signed bytes: a
+// miner on old firmware cannot write a newer version into its bundle.
+func TestVerifier_RejectsChangedVersions(t *testing.T) {
+	for _, field := range []string{"firmware_ver", "driver_ver"} {
+		t.Run(field, func(t *testing.T) {
+			b64, p, _, v, now := buildHappyPath(t, BuildOpts{})
+			raw, err := base64.StdEncoding.DecodeString(b64)
+			if err != nil {
+				t.Fatalf("decode bundle: %v", err)
+			}
+			var m map[string]any
+			if err := json.Unmarshal(raw, &m); err != nil {
+				t.Fatalf("unmarshal bundle: %v", err)
+			}
+			m["pcr"].(map[string]any)[field] = "999.0.0"
+			raw, err = json.Marshal(m)
+			if err != nil {
+				t.Fatalf("marshal bundle: %v", err)
+			}
+			p.Attestation.BundleBase64 = base64.StdEncoding.EncodeToString(raw)
+			err = v.VerifyAttestation(p, now)
+			if !errors.Is(err, mining.ErrAttestationSignatureInvalid) {
+				t.Fatalf("want ErrAttestationSignatureInvalid, got %v", err)
+			}
+			if !strings.Contains(err.Error(), "AIK signature") {
+				t.Fatalf("want the AIK signature check to refuse it, got %q", err)
+			}
+		})
+	}
+}
+
+// Moving a character from one version string to the other must give
+// different signed bytes, and an over-long string is refused.
+func TestCanonicalPreimage_Versions(t *testing.T) {
+	in := PreimageInputs{DeviceUUID: "00112233445566778899aabbccddeeff", FirmwareVer: "535.1", DriverVer: "2.0"}
+	a, err := canonicalPreimage(in)
+	if err != nil {
+		t.Fatalf("canonicalPreimage: %v", err)
+	}
+	in.FirmwareVer, in.DriverVer = "535.12", ".0"
+	b, err := canonicalPreimage(in)
+	if err != nil {
+		t.Fatalf("canonicalPreimage 2: %v", err)
+	}
+	if string(a) == string(b) {
+		t.Fatal("two different version pairs give the same signed bytes")
+	}
+	in.DriverVer = strings.Repeat("1", VersionMaxLen+1)
+	if _, err := canonicalPreimage(in); err == nil {
+		t.Fatal("an over-long driver version was accepted")
 	}
 }
 

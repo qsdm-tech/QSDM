@@ -470,6 +470,30 @@ func TestLoadVerifierConfig_RequiresNonceStore(t *testing.T) {
 	}
 }
 
+func TestLoadVerifierConfig_RequiresMinimumVersions(t *testing.T) {
+	r := mintLoaderRoot(t, "minimums-required")
+	path := filepath.Join(t.TempDir(), "root.pem")
+	if err := os.WriteFile(path, r.pem, 0o600); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	for _, c := range []struct{ firmware, driver, want string }{
+		{"", "550.0.0", "MinFirmware is required"},
+		{"535.0.0", "", "MinDriver is required"},
+		{"latest", "550.0.0", "MinFirmware must be dotted numbers"},
+		{"535.0.0", "550.x", "MinDriver must be dotted numbers"},
+	} {
+		_, err := LoadVerifierConfig(VerifierConfigOptions{
+			RootPaths:   []string{path},
+			MinFirmware: c.firmware,
+			MinDriver:   c.driver,
+			NonceStore:  hmac.NewInMemoryNonceStore(2 * mining.FreshnessWindow),
+		})
+		if err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("firmware %q, driver %q: got %v, want %q", c.firmware, c.driver, err, c.want)
+		}
+	}
+}
+
 func TestLoadVerifierConfig_HappyPath(t *testing.T) {
 	r := mintLoaderRoot(t, "happy-root")
 	dir := t.TempDir()
