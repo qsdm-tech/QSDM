@@ -54,13 +54,20 @@ func TestStartRoundTimeoutLoop_expiresARoundOnItsOwn(t *testing.T) {
 		seenNext = next
 	})
 
+	expired := false
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
 		if bc.NextRoundAfterTimeout(9) > 0 {
+			expired = true
 			mu.Lock()
 			heights, next := append([]uint64(nil), seenHeights...), seenNext
 			mu.Unlock()
-			if len(heights) == 0 || heights[0] != 9 {
+			if len(heights) == 0 {
+				// The loop tells the observer just after the round expires, so this can look in between.
+				time.Sleep(10 * time.Millisecond)
+				continue
+			}
+			if heights[0] != 9 {
 				t.Fatalf("observer should have been told height 9 expired, got %v", heights)
 			}
 			if next == 0 {
@@ -69,6 +76,9 @@ func TestStartRoundTimeoutLoop_expiresARoundOnItsOwn(t *testing.T) {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
+	}
+	if expired {
+		t.Fatal("height 9 expired, but the observer was never told")
 	}
 	t.Fatal("the round-timeout loop never expired height 9: an expired round stays " +
 		"proposable forever, which is the stuck-round bug this wiring exists to prevent")
