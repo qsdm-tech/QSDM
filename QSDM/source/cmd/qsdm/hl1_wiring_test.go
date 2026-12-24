@@ -99,6 +99,9 @@ func TestHL1WiringStartupOrder(t *testing.T) {
 			t.Fatalf("the journal newline check must precede %s", name)
 		}
 	}
+	// Accounts without a journal are refused before the accounts are loaded.
+	s.before(t, "chain.LoadChainNDJSON", "hl1RequireChainForAccounts")
+	s.before(t, "hl1RequireChainForAccounts", "adminAccounts.Load")
 	if load := s.one(t, "adminReceipts.LoadNDJSON"); nl[1] >= load {
 		t.Fatal("the receipts newline check must precede LoadNDJSON")
 	}

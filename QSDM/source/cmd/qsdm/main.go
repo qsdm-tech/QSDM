@@ -2475,6 +2475,8 @@ func main() {
 	}
 	if restoreErr != nil {
 		fatalRestore("chain restore: read %s: %v", chainStatePath, restoreErr)
+	} else if err := hl1RequireChainForAccounts(hl1OSFS{}, accountsStatePath, chainStatePath, len(persistedBlocks)); err != nil {
+		fatalRestore("chain restore: %v", err)
 	} else if len(persistedBlocks) > 0 {
 		restoreBlocks, droppedForkBlocks := canonicalPersistedChain(persistedBlocks)
 		if cfg.ProducerTransition != nil && droppedForkBlocks != 0 {

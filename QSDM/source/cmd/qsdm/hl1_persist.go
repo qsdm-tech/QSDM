@@ -825,6 +825,24 @@ func hl1S5Decide(w legacymining.Watermark, tip *chain.Block, blockAt func(uint64
 	return tip.Height > w.Height, nil
 }
 
+// hl1RequireChainForAccounts refuses a boot that has an accounts snapshot but no
+// blocks. Every block reaches the journal (H2) before the accounts (H3), so this
+// state means the journal was lost; booting would start a second chain from
+// genesis on this node and overwrite the balances that are left.
+func hl1RequireChainForAccounts(fsys hl1FS, accountsPath, chainPath string, blocks int) error {
+	if blocks > 0 {
+		return nil
+	}
+	_, err := fsys.Lstat(accountsPath)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read %s: %w", accountsPath, err)
+	}
+	return fmt.Errorf("accounts file %s exists but %s has no blocks: refusing to start a new chain over existing balances. Restore the chain file; to start a new chain on purpose, move the accounts file away first", accountsPath, chainPath)
+}
+
 // hl1RequireFinalNewline is the S4 check for the journal and the receipts
 // NDJSON: a non-empty file must end with "\n" (R-C3). An absent file passes.
 func hl1RequireFinalNewline(fsys hl1FS, path string) error {
