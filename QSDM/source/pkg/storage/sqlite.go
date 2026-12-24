@@ -4,7 +4,6 @@
 package storage
 
 import (
-	"bytes"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -13,8 +12,6 @@ import (
 
 	"github.com/blackbeardONE/QSDM/pkg/errors"
 	"github.com/blackbeardONE/QSDM/pkg/monitoring"
-	"github.com/blackbeardONE/QSDM/pkg/security"
-	"github.com/klauspost/compress/zstd"
 	_ "github.com/mattn/go-sqlite3"
 )
 
@@ -162,25 +159,10 @@ func (s *Storage) StoreTransaction(data []byte) (resErr error) {
 			}
 		}
 
-		// Encrypt data before compression and storage
-		encryptedData, err := s.encryptData(data)
+		compressedData, err := sealTxRow(data)
 		if err != nil {
-			return errors.NewStorageError("EncryptTransactionData", err)
+			return errors.NewStorageError("EncodeTransactionData", err)
 		}
-
-		// Compress data using zstd for efficient storage
-		// Use best compression level for maximum storage efficiency (60-70% compression ratio)
-		var b bytes.Buffer
-		encoder, err := zstd.NewWriter(&b, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
-		if err != nil {
-			return err
-		}
-		_, err = encoder.Write(encryptedData)
-		if err != nil {
-			return err
-		}
-		encoder.Close()
-		compressedData := b.Bytes()
 
 		insertSQL := `INSERT INTO transactions (data, tx_id, sender, recipient, amount) VALUES (?, ?, ?, ?, ?)`
 		_, err = tx.Exec(insertSQL, compressedData, txID, sender, recipient, amount)
@@ -231,42 +213,23 @@ func (s *Storage) StoreTransaction(data []byte) (resErr error) {
 		}
 		committed = true
 
-		log.Println("Stored encrypted and compressed transaction data")
+		log.Println("Stored transaction data")
 		return nil
 	}
 
 	// Fallback to old method if parsing fails
-	encryptedData, err := s.encryptData(data)
+	compressedData, err := sealTxRow(data)
 	if err != nil {
 		return err
 	}
-
-	var b bytes.Buffer
-	// Use best compression level for maximum storage efficiency
-	encoder, err := zstd.NewWriter(&b, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
-	if err != nil {
-		return err
-	}
-	_, err = encoder.Write(encryptedData)
-	if err != nil {
-		return err
-	}
-	encoder.Close()
-	compressedData := b.Bytes()
 
 	insertSQL := `INSERT INTO transactions (data) VALUES (?)`
 	_, err = s.db.Exec(insertSQL, compressedData)
 	if err != nil {
 		return err
 	}
-	log.Println("Stored encrypted and compressed transaction data")
+	log.Println("Stored transaction data")
 	return nil
-}
-
-// encryptData encrypts data using AES-GCM with a key from environment variable.
-func (s *Storage) encryptData(data []byte) ([]byte, error) {
-	key := []byte("0123456789abcdef0123456789abcdef") // 32 bytes key for AES-256, replace with secure key management
-	return security.Encrypt(key, data)
 }
 
 // GetBalance retrieves the balance for a given address
@@ -426,14 +389,14 @@ func (s *Storage) GetTransaction(txID string) (map[string]interface{}, error) {
 		return nil, errors.NewStorageError("GetTransaction", err)
 	}
 
-	decryptedData, err := decryptTransactionBlob(data)
+	txJSON, err := openTxRow(data)
 	if err != nil {
-		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to decompress/decrypt: %w", err))
+		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to read the stored row: %w", err))
 	}
 
 	// Parse JSON
 	var tx map[string]interface{}
-	if err := json.Unmarshal(decryptedData, &tx); err != nil {
+	if err := json.Unmarshal(txJSON, &tx); err != nil {
 		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to parse transaction: %w", err))
 	}
 
@@ -454,23 +417,8 @@ func (s *Storage) GetTransaction(txID string) (map[string]interface{}, error) {
 	return tx, nil
 }
 
-// decryptTransactionBlob reverses zstd + AES-GCM used by StoreTransaction.
-func decryptTransactionBlob(data []byte) ([]byte, error) {
-	decoder, err := zstd.NewReader(bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	defer decoder.Close()
-	encryptedData, err := decoder.DecodeAll(data, nil)
-	if err != nil {
-		return nil, err
-	}
-	key := []byte("0123456789abcdef0123456789abcdef")
-	return security.Decrypt(key, encryptedData)
-}
-
-// ForEachStoredTransaction scans all transaction rows (by id) and calls fn with decrypted JSON bytes.
-// Rows that fail decode are skipped with a log line. Requires the same encryption key as GetTransaction.
+// ForEachStoredTransaction scans all transaction rows (by id) and calls fn with the JSON bytes.
+// Rows that fail decode are skipped with a log line.
 func (s *Storage) ForEachStoredTransaction(fn func(rawJSON []byte) error) error {
 	rows, err := s.db.Query(`SELECT data FROM transactions ORDER BY id`)
 	if err != nil {
@@ -482,7 +430,7 @@ func (s *Storage) ForEachStoredTransaction(fn func(rawJSON []byte) error) error 
 		if err := rows.Scan(&data); err != nil {
 			return errors.NewStorageError("ForEachStoredTransaction", err)
 		}
-		plain, err := decryptTransactionBlob(data)
+		plain, err := openTxRow(data)
 		if err != nil {
 			log.Printf("ForEachStoredTransaction: skip row: %v", err)
 			continue
