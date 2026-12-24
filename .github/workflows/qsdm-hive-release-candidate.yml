@@ -1,9 +1,10 @@
 name: QSDM Hive release candidate
 
 # Builds the unsigned Windows and Linux release candidates of the Hive version in release/app/package.json: the app
-# and two native programs (qsdmcli and the miner, which gained PULSE pool mode and signing in Hive 1.4.24) from this
-# commit, and the five other native programs (the wallet host, the miner's CUDA solver and the three Edge programs)
-# carried over byte for byte from the published, signed previous release.
+# and four native programs (qsdmcli, the miner, the Edge agent and Edge control) from this commit, and the three other
+# native programs (the wallet host, the miner's CUDA solver and the Edge GPU helper) carried over byte for byte from the
+# published, signed previous release. (Until Hive 1.4.30 the two Edge programs were carried over too.) Raise
+# apps/qsdm-edge-agent/VERSION when their code changes.
 # They are fetched from qsdm.tech; the installer or archive must have its pinned SHA-256 (the hash the signed v2 release
 # envelope names), and every Windows native file its pin. The built miner reports hive-v<this version> (afterPack.js
 # requires the app's version by default). Each package is smoke-tested, compared
@@ -35,7 +36,7 @@ env:
 
 jobs:
   windows:
-    name: Windows candidate (new app, qsdmcli and miner; other natives carried over)
+    name: Windows candidate (new app, qsdmcli, miner and Edge tools; other natives carried over)
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -78,7 +79,8 @@ jobs:
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath $src).Hash.ToLowerInvariant()
             if ($h -ne $pins[$rel]) { throw "$rel is $h, not the pinned $($pins[$rel])" }
             Copy-Item -LiteralPath $src -Destination (Join-Path $dest (Split-Path $rel -Leaf)) -Force
-            if ($rel -in @('resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe')) { continue }   # built below
+            if ($rel -in @('resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe',
+                           'resources/edge/qsdm-edge-agent.exe', 'resources/edge/qsdm-edge-control.exe')) { continue }   # built below
             "$h  $rel" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'natives-win.txt') -Append
           }
 
@@ -87,7 +89,7 @@ jobs:
           go-version-file: QSDM/source/go.mod
           cache-dependency-path: QSDM/source/go.sum
 
-      - name: Build qsdmcli and the miner from this commit (PULSE pool mode and signing)
+      - name: Build qsdmcli, the miner and the Edge tools from this commit
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
@@ -95,12 +97,17 @@ jobs:
           $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"
           $version = (Get-Content -Raw -LiteralPath 'apps/qsdm-hive/qsdm-hive-main/release/app/package.json' | ConvertFrom-Json).version
           if ($version -notmatch '^(\d+\.\d+\.\d+)$') { throw "Hive version $version is not MAJOR.MINOR.PATCH" }
+          $edge = (Get-Content -Raw -LiteralPath 'apps/qsdm-edge-agent/VERSION').Trim()
+          if ($edge -notmatch '^(\d+\.\d+\.\d+)$') { throw "Edge version $edge is not MAJOR.MINOR.PATCH" }
           $icon = (Resolve-Path 'apps/qsdm-hive/qsdm-hive-main/assets/icon.ico').Path
           $vr = (Resolve-Path 'QSDM/scripts/build_windows_version_resource.ps1').Path
           $dest = (Resolve-Path 'apps/qsdm-hive/qsdm-hive-main/native/windows/x64').Path
           foreach ($s in @(@{ Dir = 'qsdmcli'; Description = 'QSDM Command Line Interface' },
-                           @{ Dir = 'qsdmminer-console'; Description = 'QSDM Console Miner' })) {
-            & $vr -ProductVersion $version -FileVersion $version -ProductName 'QSDM Hive' -FileDescription $s.Description `
+                           @{ Dir = 'qsdmminer-console'; Description = 'QSDM Console Miner' },
+                           @{ Dir = 'qsdm-edge-agent'; Description = 'QSDM Edge Agent'; FileVersion = $edge },
+                           @{ Dir = 'qsdm-edge-control'; Description = 'QSDM Edge Control'; FileVersion = $edge })) {
+            $fv = if ($s.FileVersion) { $s.FileVersion } else { $version }
+            & $vr -ProductVersion $version -FileVersion $fv -ProductName 'QSDM Hive' -FileDescription $s.Description `
               -InternalName $s.Dir -OriginalFilename "$($s.Dir).exe" -IconPath $icon `
               -OutputPath (Join-Path 'QSDM/source/cmd' "$($s.Dir)/rsrc_windows_amd64.syso")
           }
@@ -114,10 +121,17 @@ jobs:
             $bi = "-s -w -X github.com/blackbeardONE/QSDM/pkg/buildinfo.Version=hive-v$version -X github.com/blackbeardONE/QSDM/pkg/buildinfo.GitSHA=$sha -X github.com/blackbeardONE/QSDM/pkg/buildinfo.BuildDate=$date"
             go build -trimpath -ldflags $bi -o (Join-Path $dest 'qsdmminer-console.exe') ./cmd/qsdmminer-console
             if ($LASTEXITCODE -ne 0) { throw 'qsdmminer-console build failed' }
+            go build -trimpath -ldflags "-s -w -X main.version=$edge" -o (Join-Path $dest 'qsdm-edge-agent.exe') ./cmd/qsdm-edge-agent
+            if ($LASTEXITCODE -ne 0) { throw 'qsdm-edge-agent build failed' }
+            go build -trimpath -ldflags "-s -w -H=windowsgui -X main.version=$edge" -o (Join-Path $dest 'qsdm-edge-control.exe') ./cmd/qsdm-edge-control
+            if ($LASTEXITCODE -ne 0) { throw 'qsdm-edge-control build failed' }
           } finally { Pop-Location }
           $probe = & (Join-Path $dest 'qsdmminer-console.exe') --version
           if (-not ($probe -match "qsdmminer-console hive-v$([regex]::Escape($version)) \(")) { throw "miner version probe: $probe" }
-          foreach ($rel in @('resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe')) {
+          $probe = & (Join-Path $dest 'qsdm-edge-agent.exe') --version
+          if (-not ($probe -match "qsdm-edge-agent $([regex]::Escape($edge)) \(")) { throw "Edge agent version probe: $probe" }
+          foreach ($rel in @('resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe',
+                             'resources/edge/qsdm-edge-agent.exe', 'resources/edge/qsdm-edge-control.exe')) {
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dest (Split-Path $rel -Leaf))).Hash.ToLowerInvariant()
             "$h  $rel (built from $sha)" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'natives-win.txt') -Append
             "$h  $rel" | Out-File -FilePath (Join-Path $env:RUNNER_TEMP 'built-win.txt') -Append -Encoding ascii
@@ -190,7 +204,8 @@ jobs:
           $new = Inventory (Resolve-Path 'apps/qsdm-hive/qsdm-hive-main/release/candidate/win-unpacked').Path
           # Expected: the app, the Windows launcher (version resource) and the bundled browser-wallet extension, which
           # follows apps/qsdm-hive-wallet-extension (its version is printed below). Nothing else should move.
-          $expectedChanged = @('QSDM Hive.exe', 'resources/app.asar', 'resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe')
+          $expectedChanged = @('QSDM Hive.exe', 'resources/app.asar', 'resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe',
+                               'resources/edge/qsdm-edge-agent.exe', 'resources/edge/qsdm-edge-control.exe')
           function IsExpected($k) { return ($expectedChanged -contains $k) -or $k.StartsWith('resources/wallet-extension/') }
           $lines = @(); $unexpected = 0
           foreach ($k in ($old.Keys + $new.Keys | Sort-Object -Unique)) {
@@ -205,7 +220,7 @@ jobs:
           $lines | Set-Content -LiteralPath $report -Encoding utf8
           Get-Content -LiteralPath $report
           "files: previous $($old.Count), candidate $($new.Count); unexpected differences: $unexpected"
-          if ($old['resources/edge/qsdm-edge-agent.exe'] -ne $new['resources/edge/qsdm-edge-agent.exe']) { throw 'native resources/edge/qsdm-edge-agent.exe differs from the previous release' }
+          if ($old['resources/native/qsdm-hive-wallet-host.exe'] -ne $new['resources/native/qsdm-hive-wallet-host.exe']) { throw 'native resources/native/qsdm-hive-wallet-host.exe differs from the previous release' }
           foreach ($l in Get-Content -LiteralPath (Join-Path $env:RUNNER_TEMP 'built-win.txt')) {
             $h, $n = $l -split '  ', 2
             if ($new[$n] -ne $h) { throw "packaged $n is not the one built from this commit" }
@@ -240,7 +255,7 @@ jobs:
           retention-days: 30
 
   linux:
-    name: Linux candidate (new app, qsdmcli and miner; other natives carried over)
+    name: Linux candidate (new app, qsdmcli, miner and Edge tools; other natives carried over)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -265,8 +280,7 @@ jobs:
           echo "$root" > "$prev/root.txt"
           dest=apps/qsdm-hive/qsdm-hive-main/native/linux/x64; mkdir -p "$dest"
           "$root/resources/miner/qsdmminer-console" --version | grep -F "qsdmminer-console hive-v$PREV_MINER_HIVE_VERSION ("
-          for rel in native/qsdm-hive-wallet-host edge/qsdm-edge-agent edge/qsdm-edge-control \
-                     edge/qsdm-edge-gpu-helper miner/qsdm-miner-cuda-solver; do
+          for rel in native/qsdm-hive-wallet-host edge/qsdm-edge-gpu-helper miner/qsdm-miner-cuda-solver; do
             install -m 0755 "$root/resources/$rel" "$dest/$(basename "$rel")"
             echo "$(sha256sum "$root/resources/$rel" | cut -c1-64)  resources/$rel" | tee -a "$RUNNER_TEMP/natives-linux.txt"
           done
@@ -276,7 +290,7 @@ jobs:
           go-version-file: QSDM/source/go.mod
           cache-dependency-path: QSDM/source/go.sum
 
-      - name: Build qsdmcli and the miner from this commit (PULSE pool mode and signing)
+      - name: Build qsdmcli, the miner and the Edge tools from this commit
         working-directory: QSDM/source
         env:
           CGO_ENABLED: "0"
@@ -287,9 +301,14 @@ jobs:
           sha=$(git rev-parse --short HEAD); date=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           go build -trimpath -ldflags "-s -w" -o "$dest/qsdmcli" ./cmd/qsdmcli
           go build -trimpath -ldflags "-s -w -X github.com/blackbeardONE/QSDM/pkg/buildinfo.Version=hive-v${v} -X github.com/blackbeardONE/QSDM/pkg/buildinfo.GitSHA=${sha} -X github.com/blackbeardONE/QSDM/pkg/buildinfo.BuildDate=${date}" -o "$dest/qsdmminer-console" ./cmd/qsdmminer-console
-          chmod 0755 "$dest/qsdmcli" "$dest/qsdmminer-console"
+          edge=$(tr -d '[:space:]' < ../../apps/qsdm-edge-agent/VERSION)
+          for p in qsdm-edge-agent qsdm-edge-control; do
+            go build -trimpath -ldflags "-s -w -X main.version=${edge}" -o "$dest/$p" "./cmd/$p"
+          done
+          chmod 0755 "$dest/qsdmcli" "$dest/qsdmminer-console" "$dest/qsdm-edge-agent" "$dest/qsdm-edge-control"
           "$dest/qsdmminer-console" --version | grep -F "qsdmminer-console hive-v${v} ("
-          for rel in native/qsdmcli miner/qsdmminer-console; do
+          "$dest/qsdm-edge-agent" --version | grep -F "qsdm-edge-agent ${edge} ("
+          for rel in native/qsdmcli miner/qsdmminer-console edge/qsdm-edge-agent edge/qsdm-edge-control; do
             h=$(sha256sum "$dest/$(basename "$rel")" | cut -c1-64)
             echo "$h  resources/$rel (built from $sha)" | tee -a "$RUNNER_TEMP/natives-linux.txt"
             echo "$h  resources/$rel" >> "$RUNNER_TEMP/built-linux.txt"
@@ -355,7 +374,7 @@ jobs:
               elif old[k] != new[k]: out.append(f"changed    {k}{tag}"); unexpected += 0 if tag else 1
           open(sys.argv[3], "w").write("\n".join(out) + "\n")
           print("\n".join(out)); print(f"files: previous {len(old)}, candidate {len(new)}; unexpected differences: {unexpected}")
-          assert old["resources/edge/qsdm-edge-agent"] == new["resources/edge/qsdm-edge-agent"], "native resources/edge/qsdm-edge-agent differs from the previous release"
+          assert old["resources/native/qsdm-hive-wallet-host"] == new["resources/native/qsdm-hive-wallet-host"], "native resources/native/qsdm-hive-wallet-host differs from the previous release"
           for n, h in built.items():
               assert new.get(n) == h, f"packaged {n} is not the one built from this commit"
               assert old.get(n) != h, f"packaged {n} is unchanged from the previous release"
