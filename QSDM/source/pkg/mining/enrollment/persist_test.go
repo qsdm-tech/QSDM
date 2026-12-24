@@ -2,6 +2,8 @@ package enrollment
 
 import (
 	"bytes"
+	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -160,5 +162,40 @@ func TestInMemoryState_Load_RecoversCorruptPrimaryFromLastGood(t *testing.T) {
 	}
 	if b, err := os.ReadFile(path); err != nil || bytes.IndexByte(b, 0) >= 0 {
 		t.Fatalf("primary snapshot was not restored: err=%v", err)
+	}
+}
+
+// A crash between the two writes of Save must leave the newer state in the
+// file that Load reads.
+func TestInMemoryState_SaveInterruptedBetweenFilesKeepsNewState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "enrollment.json")
+	s := NewInMemoryState()
+	if err := s.ApplyEnroll(mkRecord("rig-a", "qsdm1alice", "GPU-A", 100, 5)); err != nil {
+		t.Fatalf("ApplyEnroll a: %v", err)
+	}
+	if err := s.Save(path); err != nil {
+		t.Fatalf("first Save: %v", err)
+	}
+	if err := s.ApplyEnroll(mkRecord("rig-b", "qsdm1bob", "GPU-B", 200, 7)); err != nil {
+		t.Fatalf("ApplyEnroll b: %v", err)
+	}
+
+	real := writeFileAtomic
+	defer func() { writeFileAtomic = real }()
+	crash := errors.New("stopped between the writes")
+	writes := 0
+	writeFileAtomic = func(name string, data []byte, mode fs.FileMode) error {
+		if writes++; writes > 1 {
+			return crash
+		}
+		return real(name, data, mode)
+	}
+	if err := s.Save(path); !errors.Is(err, crash) {
+		t.Fatalf("interrupted Save: %v, want the injected stop", err)
+	}
+
+	restored := NewInMemoryState()
+	if n, err := restored.Load(path); err != nil || n != 2 {
+		t.Fatalf("Load after the interrupted Save: %d records, %v; want 2", n, err)
 	}
 }
