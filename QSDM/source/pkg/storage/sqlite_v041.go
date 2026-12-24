@@ -49,7 +49,6 @@ import (
 
 	"github.com/blackbeardONE/QSDM/pkg/errors"
 	"github.com/blackbeardONE/QSDM/pkg/monitoring"
-	"github.com/klauspost/compress/zstd"
 )
 
 // V0.4.1 storage sentinels. Wrapped via fmt.Errorf("...: %w", ...)
@@ -259,10 +258,10 @@ func (s *Storage) GetNonce(address string) (uint64, error) {
 //	(d) UPDATE balances SET balance = balance - (amount+fee),
 //	      nonce = envelopeNonce WHERE address = sender
 //	(e) UPSERT balances SET balance += amount FOR recipient
-//	(f) INSERT into transactions (with encrypted+compressed blob)
+//	(f) INSERT into transactions (with the stored row form, txrow.go)
 //
 // rawEnvelope is the canonical JSON of the signed envelope; this
-// function is responsible for the encrypt+compress+store step so
+// function is responsible for the encode+store step so
 // the handler can call us with the raw bytes it already has.
 //
 // Why we wire `ctx` even though sqlite3 driver-level ctx support
@@ -409,26 +408,14 @@ func (s *Storage) ApplyTransferAtomic(
 		}
 	}
 
-	// (f) INSERT into transactions, with the same encrypt+compress
-	// pipeline StoreTransaction uses. We DO NOT call
+	// (f) INSERT into transactions, in the same row form
+	// StoreTransaction uses (sealTxRow). We DO NOT call
 	// StoreTransaction directly because that method also calls
 	// UpdateBalance internally (the v0.4.0 non-atomic path we're
 	// replacing).
-	encrypted, err := s.encryptData(rawEnvelope)
+	compressed, err := sealTxRow(rawEnvelope)
 	if err != nil {
-		return errors.NewStorageError("ApplyTransferAtomic", fmt.Errorf("encrypt: %w", err))
-	}
-	var compressed []byte
-	{
-		// Local scope so the encoder doesn't outlive the txn.
-		// Reusing the StoreTransaction compression posture
-		// (zstd BestCompression).
-		encoder, zerr := zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
-		if zerr != nil {
-			return errors.NewStorageError("ApplyTransferAtomic", fmt.Errorf("zstd init: %w", zerr))
-		}
-		compressed = encoder.EncodeAll(encrypted, nil)
-		encoder.Close()
+		return errors.NewStorageError("ApplyTransferAtomic", fmt.Errorf("encode row: %w", err))
 	}
 
 	if _, ierr := tx.ExecContext(ctx,

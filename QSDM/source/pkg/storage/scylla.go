@@ -1,7 +1,6 @@
 package storage
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -14,9 +13,7 @@ import (
 
 	"github.com/blackbeardONE/QSDM/pkg/errors"
 	"github.com/blackbeardONE/QSDM/pkg/monitoring"
-	"github.com/blackbeardONE/QSDM/pkg/security"
 	"github.com/gocql/gocql"
-	"github.com/klauspost/compress/zstd"
 )
 
 // ScyllaStorage implements storage using ScyllaDB.
@@ -309,7 +306,7 @@ func (s *ScyllaStorage) initSchema() error {
 	return nil
 }
 
-// StoreTransaction stores a transaction in ScyllaDB with compression and encryption
+// StoreTransaction stores a transaction in ScyllaDB (row form: txrow.go)
 func (s *ScyllaStorage) StoreTransaction(data []byte) error {
 	return s.storeTransactionWithOptions(data, true, "StoreTransaction")
 }
@@ -369,26 +366,10 @@ func (s *ScyllaStorage) storeTransactionWithOptions(data []byte, applyBalance bo
 		}
 	}
 
-	// Encrypt data
-	key := []byte("0123456789abcdef0123456789abcdef")
-	encryptedData, err := security.Encrypt(key, data)
+	compressedData, err := sealTxRow(data)
 	if err != nil {
-		return errors.NewStorageError(opName, fmt.Errorf("failed to encrypt: %w", err))
+		return errors.NewStorageError(opName, fmt.Errorf("failed to encode the row: %w", err))
 	}
-
-	// Compress data
-	var b bytes.Buffer
-	encoder, err := zstd.NewWriter(&b, zstd.WithEncoderLevel(zstd.SpeedBestCompression))
-	if err != nil {
-		return errors.NewStorageError(opName, fmt.Errorf("failed to create zstd encoder: %w", err))
-	}
-	_, err = encoder.Write(encryptedData)
-	if err != nil {
-		encoder.Close()
-		return errors.NewStorageError(opName, fmt.Errorf("failed to compress: %w", err))
-	}
-	encoder.Close()
-	compressedData := b.Bytes()
 
 	// Store in ScyllaDB
 	id := gocql.TimeUUID()
@@ -769,28 +750,14 @@ func (s *ScyllaStorage) GetTransaction(txID string) (map[string]interface{}, err
 		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to get transaction: %w", err))
 	}
 
-	// Decompress
-	decoder, err := zstd.NewReader(bytes.NewReader(data))
+	txJSON, err := openTxRow(data)
 	if err != nil {
-		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to create zstd decoder: %w", err))
-	}
-	defer decoder.Close()
-
-	encryptedData, err := decoder.DecodeAll(data, nil)
-	if err != nil {
-		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to decompress: %w", err))
-	}
-
-	// Decrypt
-	key := []byte("0123456789abcdef0123456789abcdef")
-	decryptedData, err := security.Decrypt(key, encryptedData)
-	if err != nil {
-		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to decrypt: %w", err))
+		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to read the stored row: %w", err))
 	}
 
 	// Parse JSON
 	var tx map[string]interface{}
-	if err := json.Unmarshal(decryptedData, &tx); err != nil {
+	if err := json.Unmarshal(txJSON, &tx); err != nil {
 		return nil, errors.NewStorageError("GetTransaction", fmt.Errorf("failed to parse transaction: %w", err))
 	}
 

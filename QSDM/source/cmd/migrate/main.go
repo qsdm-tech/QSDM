@@ -33,7 +33,7 @@ func main() {
 		fmt.Println("  scylla_hosts     Comma-separated list of ScyllaDB hosts (e.g., 127.0.0.1)")
 		fmt.Println("  scylla_keyspace  ScyllaDB keyspace name (default: qsdm)")
 		fmt.Println("")
-		fmt.Println("Exports all transactions from SQLite (decrypt), inserts via StoreTransactionMigrate")
+		fmt.Println("Exports all transactions from SQLite, inserts via StoreTransactionMigrate")
 		fmt.Println("(no balance deltas), then copies balances from SQLite with SetBalance.")
 		fmt.Println("")
 		fmt.Println("Example:")
@@ -111,7 +111,7 @@ func runStatsOnly(sourceDB string) error {
 	defer sqliteStorage.Close()
 	fmt.Printf("   (elapsed %s)\n", time.Since(t0).Round(time.Millisecond))
 
-	fmt.Println("2. Counting stored transactions (decrypt walk)...")
+	fmt.Println("2. Counting stored transactions (walk)...")
 	t1 := time.Now()
 	txCount, err := countStoredTransactions(sqliteStorage)
 	if err != nil {
