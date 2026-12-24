@@ -105,9 +105,15 @@ const (
 // their own value.
 const (
 	DefaultPBKDF2Iterations = 600_000
-	DefaultPBKDF2KeyLen     = 32 // AES-256 key
-	DefaultPBKDF2SaltLen    = 16
-	GCMNonceLen             = 12
+	// MinPBKDF2Iterations and MaxPBKDF2Iterations bound what a file may
+	// ask for: below the floor the encryption is weak; above the ceiling
+	// (about 16 times today's default) a crafted file could keep the
+	// program busy for hours before the passphrase is even checked.
+	MinPBKDF2Iterations  = 100_000
+	MaxPBKDF2Iterations  = 10_000_000
+	DefaultPBKDF2KeyLen  = 32 // AES-256 key
+	DefaultPBKDF2SaltLen = 16
+	GCMNonceLen          = 12
 )
 
 // PublicKeySize matches mldsa87 / FIPS 204 §6.1 (informational; callers
@@ -461,8 +467,11 @@ func Validate(ks Keystore) error {
 	if ks.Cipher != CipherAESGCM {
 		return fmt.Errorf("keystore: bad cipher %q (want %q)", ks.Cipher, CipherAESGCM)
 	}
-	if ks.KDFParams.Iterations < 100_000 {
+	if ks.KDFParams.Iterations < MinPBKDF2Iterations {
 		return fmt.Errorf("keystore: pbkdf2 iterations=%d is below the 100k floor (refuse to decrypt a weak-KDF keystore)", ks.KDFParams.Iterations)
+	}
+	if ks.KDFParams.Iterations > MaxPBKDF2Iterations {
+		return fmt.Errorf("keystore: pbkdf2 iterations=%d is above the limit of %d", ks.KDFParams.Iterations, MaxPBKDF2Iterations)
 	}
 	if ks.KDFParams.KeyLen != 32 {
 		return fmt.Errorf("keystore: pbkdf2 key_len=%d (want 32 for AES-256)", ks.KDFParams.KeyLen)
@@ -511,7 +520,7 @@ func validateRecovery(recovery Recovery) error {
 	if recovery.KDF != KDFPBKDF2SHA256 {
 		return fmt.Errorf("keystore: bad recovery kdf %q", recovery.KDF)
 	}
-	if recovery.KDFParams.Iterations < 100_000 || recovery.KDFParams.KeyLen != DefaultPBKDF2KeyLen {
+	if recovery.KDFParams.Iterations < MinPBKDF2Iterations || recovery.KDFParams.Iterations > MaxPBKDF2Iterations || recovery.KDFParams.KeyLen != DefaultPBKDF2KeyLen {
 		return fmt.Errorf("keystore: invalid recovery kdf parameters")
 	}
 	salt, err := hex.DecodeString(recovery.KDFParams.Salt)
