@@ -243,17 +243,23 @@ length-prefixed binary blob carrying:
    || batch_root
    || mix_digest
    || challenge_signer_id
-   || challenge_sig )
+   || challenge_sig
+   || firmware_ver
+   || driver_ver )
    ```
    `challenge_nonce == Attestation.Nonce`; the other fields
    come from the enclosing `Proof`. `challenge_signer_id` /
    `challenge_sig` mirror the consumer-GPU path (§3.3) — they
    bind the bundle to a specific validator-issued challenge so
    replay outside the freshness window is detectable in the
-   AIK preimage itself.
+   AIK preimage itself. `firmware_ver` / `driver_ver` are the
+   strings of item 3, each preceded by its length (two bytes,
+   big-endian), at most 64 bytes long.
 3. **PCR-equivalent measurements** — current GPU firmware
    version + driver version, recorded by the CC subsystem so a
-   downgrade-to-vulnerable-firmware attack is detectable.
+   downgrade-to-vulnerable-firmware attack is detectable. Both
+   are covered by the Quote signature, so a miner cannot claim a
+   newer version than the GPU signed.
 
 #### Verifier flow (9 steps, all enforced)
 
@@ -271,7 +277,10 @@ length-prefixed binary blob carrying:
    uses. (Skipped only if the operator deliberately wires
    ChallengeVerifier=nil; production MUST set it.)
 6. Check PCR firmware/driver versions against the genesis-
-   pinned minimum floor for the claimed gpu_arch.
+   pinned minimum floor for the claimed gpu_arch. A node that
+   pins an NVIDIA root (`QSDM_CC_ROOTS_DIR`) must also set
+   `QSDM_CC_MIN_FIRMWARE` and `QSDM_CC_MIN_DRIVER`; it refuses to
+   start without them.
 7. Look up (device_uuid, challenge_nonce) in the replay cache;
    reject if seen.
 8. Leaf cert `Subject.CommonName` ↔ `gpu_arch` consistency
@@ -293,11 +302,11 @@ NVIDIA root is pinned, the dispatcher falls through to
 [`cc.NewStubVerifier()`](../../source/pkg/mining/attest/cc/stub.go)
 which always rejects — fail-closed.
 
-Test coverage: 28 unit tests including 13 negative cases
+Test coverage: 69 unit tests including 14 negative cases
 (tampered AIK signature, wrong root, expired leaf, nonce
 mismatch, issued_at mismatch, miner_addr/mix_digest preimage
-tamper, stale, future-dated, below firmware floor, below driver
-floor, replay through `NonceStore`, malformed base64, unknown
+tamper, changed firmware/driver version, stale, future-dated,
+below firmware floor, below driver floor, replay through `NonceStore`, malformed base64, unknown
 JSON field, over-length cert chain). Test vectors are generated
 **deterministically in-process** by
 [`pkg/mining/attest/cc/testvectors.go`](../../source/pkg/mining/attest/cc/testvectors.go);
@@ -779,7 +788,7 @@ registry mapping `Attestation.Type` to a concrete
 
 | Package | Purpose | Status |
 |---|---|---|
-| [`pkg/mining/attest/cc/`](../../source/pkg/mining/attest/cc/) | NVIDIA CC cert-chain + AIK quote verification | **Shipped.** 28 unit tests, deterministic in-process test vectors. |
+| [`pkg/mining/attest/cc/`](../../source/pkg/mining/attest/cc/) | NVIDIA CC cert-chain + AIK quote verification | **Shipped.** 69 unit tests, deterministic in-process test vectors. |
 | [`pkg/mining/attest/hmac/`](../../source/pkg/mining/attest/hmac/) | Consumer-GPU HMAC verification + registry lookup | **Shipped.** Wired through `attest.ProductionConfig.HMACConfig`. |
 | [`pkg/mining/attest/dispatcher.go`](../../source/pkg/mining/attest/dispatcher.go) | Type-keyed verifier registry | **Shipped.** |
 | [`pkg/mining/challenge/`](../../source/pkg/mining/challenge/) | Validator-issued nonce challenge crypto | **Shipped.** |
@@ -797,10 +806,10 @@ self-signed root + AIK leaf per call) so CI runs on machines
 without GPU hardware. Coverage:
 
 - 1 happy path
-- 13 negative cases: tampered AIK signature, wrong root, expired
+- 14 negative cases: tampered AIK signature, wrong root, expired
   leaf, nonce mismatch, issued_at mismatch, miner_addr/mix_digest
-  preimage tamper, stale, future-dated, below firmware floor,
-  below driver floor, replay through `NonceStore`, malformed
+  preimage tamper, changed firmware/driver version, stale,
+  future-dated, below firmware floor, below driver floor, replay through `NonceStore`, malformed
   base64, unknown JSON field, over-length cert chain.
 
 When NVIDIA-issued real-world H100 / B100 bundles become

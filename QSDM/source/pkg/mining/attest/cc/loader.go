@@ -51,10 +51,9 @@ type VerifierConfigOptions struct {
 	RootPaths []string
 
 	// MinFirmware / MinDriver are the lower bounds the verifier
-	// enforces in step 8 (PCR floor). Empty disables the
-	// corresponding component, which is appropriate for
-	// pre-production / test validators only — production
-	// operators MUST set both.
+	// enforces in step 8 (PCR floor), as dotted numbers. Both are
+	// REQUIRED when RootPaths is non-empty: without a floor, a GPU
+	// on vulnerable firmware would be accepted.
 	MinFirmware string
 	MinDriver   string
 
@@ -132,6 +131,14 @@ func LoadVerifierConfig(opts VerifierConfigOptions) (*VerifierConfig, error) {
 		return nil, fmt.Errorf(
 			"cc.LoadVerifierConfig: NonceStore is required when RootPaths is set " +
 				"(production deployments must wire replay protection)")
+	}
+	for _, m := range []struct{ name, ver string }{{"MinFirmware", opts.MinFirmware}, {"MinDriver", opts.MinDriver}} {
+		if m.ver == "" {
+			return nil, fmt.Errorf("cc.LoadVerifierConfig: %s is required when RootPaths is set", m.name)
+		}
+		if _, err := compareDottedNumeric(m.ver, m.ver); err != nil {
+			return nil, fmt.Errorf("cc.LoadVerifierConfig: %s must be dotted numbers: %w", m.name, err)
+		}
 	}
 	return &VerifierConfig{
 		PinnedRoots: roots,

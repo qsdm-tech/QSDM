@@ -67,6 +67,10 @@ const ChallengeSignerIDMaxLen = 128
 // around 4-5 KiB. 8 KiB is a comfortable upper bound.
 const ChallengeSigMaxLen = 8 << 10
 
+// VersionMaxLen bounds each of the firmware and driver version
+// strings. Real ones are under 20 characters.
+const VersionMaxLen = 64
+
 // Bundle is the in-memory shape of the base64-encoded JSON
 // blob carried in Proof.Attestation.BundleBase64 when
 // Attestation.Type == "nvidia-cc-v1".
@@ -99,6 +103,8 @@ type Bundle struct {
 	// GPU's CC subsystem reports. The verifier rejects any
 	// bundle whose versions fall below VerifierConfig.MinFirmware,
 	// preventing a downgrade-to-vulnerable-firmware attack.
+	// Both strings are part of the signed preimage, so a miner
+	// cannot replace them with newer ones.
 	PCR PCRMeasurementsV1 `json:"pcr"`
 }
 
@@ -244,6 +250,9 @@ func (b Bundle) validate() error {
 	if b.PCR.FirmwareVer == "" || b.PCR.DriverVer == "" {
 		return errors.New("pcr.firmware_ver and pcr.driver_ver are required")
 	}
+	if len(b.PCR.FirmwareVer) > VersionMaxLen || len(b.PCR.DriverVer) > VersionMaxLen {
+		return fmt.Errorf("pcr.firmware_ver or pcr.driver_ver exceeds %d bytes", VersionMaxLen)
+	}
 	return nil
 }
 
@@ -264,6 +273,8 @@ type PreimageInputs struct {
 	MixDigest         [32]byte
 	ChallengeSignerID string
 	ChallengeSig      []byte
+	FirmwareVer       string // Bundle.PCR
+	DriverVer         string // Bundle.PCR
 }
 
 // canonicalPreimage produces the exact byte string the AIK
@@ -281,6 +292,8 @@ type PreimageInputs struct {
 //	mix_digest               (32 bytes)
 //	uint16(len(signer_id))   || signer_id bytes
 //	uint16(len(challenge_sig)) || challenge_sig bytes
+//	uint16(len(firmware_ver)) || firmware_ver bytes
+//	uint16(len(driver_ver))  || driver_ver bytes
 //
 // The format is deliberately NOT JSON: the AIK doesn't speak
 // JSON, and a length-prefixed binary frame makes
@@ -308,11 +321,15 @@ func canonicalPreimage(in PreimageInputs) ([]byte, error) {
 		return nil, fmt.Errorf("challenge_sig %d bytes exceeds %d cap",
 			len(in.ChallengeSig), ChallengeSigMaxLen)
 	}
+	if len(in.FirmwareVer) > VersionMaxLen || len(in.DriverVer) > VersionMaxLen {
+		return nil, fmt.Errorf("firmware_ver (%d bytes) or driver_ver (%d bytes) exceeds %d cap",
+			len(in.FirmwareVer), len(in.DriverVer), VersionMaxLen)
+	}
 	// Pre-size the buffer so we don't grow during the build.
-	// 16 + 32 + 8 + 2 + N + 32 + 32 + 2 + M + 2 + S
+	// 16 + 32 + 8 + 2 + N + 32 + 32 + 2 + M + 2 + S + 2 + F + 2 + D
 	buf := make([]byte, 0,
 		16+32+8+2+len(in.MinerAddr)+32+32+2+len(in.ChallengeSignerID)+
-			2+len(in.ChallengeSig))
+			2+len(in.ChallengeSig)+2+len(in.FirmwareVer)+2+len(in.DriverVer))
 	buf = append(buf, uuidBytes...)
 	buf = append(buf, in.ChallengeNonce[:]...)
 	var ts [8]byte
@@ -332,5 +349,9 @@ func canonicalPreimage(in PreimageInputs) ([]byte, error) {
 	binary.BigEndian.PutUint16(csigLen[:], uint16(len(in.ChallengeSig)))
 	buf = append(buf, csigLen[:]...)
 	buf = append(buf, in.ChallengeSig...)
+	for _, v := range []string{in.FirmwareVer, in.DriverVer} {
+		buf = binary.BigEndian.AppendUint16(buf, uint16(len(v)))
+		buf = append(buf, v...)
+	}
 	return buf, nil
 }
