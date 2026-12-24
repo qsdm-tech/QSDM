@@ -28,6 +28,8 @@ package tunnel
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"io"
 	"net"
@@ -75,7 +77,50 @@ type Registry struct {
 	registers   atomic.Uint64
 	deregisters atomic.Uint64
 	collisions  atomic.Uint64
+
+	// usedAuth holds the MAC of every accepted upgrade header
+	// until its timestamp expires, so a captured header cannot
+	// open a second session. It is kept in memory only: a relay
+	// restart forgets it.
+	usedMu    sync.Mutex
+	usedAuth  map[[sha256.Size]byte]int64 // MAC → header timestamp
+	usedSwept int64                       // unix second of the last sweep
 }
+
+// useAuthOnce records a verified header MAC and reports whether
+// this is its first use. The timestamp is checked again under the
+// lock, against the same clock reading as the sweep, so a header
+// cannot pass between its expiry and its removal. Only call it
+// after VerifyAuth: unverified input must not fill the map.
+func (r *Registry) useAuthOnce(mac [sha256.Size]byte, ts int64, clock func() time.Time) error {
+	r.usedMu.Lock()
+	defer r.usedMu.Unlock()
+	now := clock()
+	if err := VerifyTimestampWithin(ts, now); err != nil {
+		return err
+	}
+	if _, used := r.usedAuth[mac]; used {
+		return errAuthReused
+	}
+	if r.usedAuth == nil {
+		r.usedAuth = make(map[[sha256.Size]byte]int64)
+	}
+	if sec := now.Unix(); sec != r.usedSwept {
+		r.usedSwept = sec
+		for m, t := range r.usedAuth {
+			// A header dated ahead of the relay clock is still
+			// valid later, so only headers from the past expire.
+			if t < sec && VerifyTimestampWithin(t, now) != nil {
+				delete(r.usedAuth, m)
+			}
+		}
+	}
+	r.usedAuth[mac] = ts
+	return nil
+}
+
+// errAuthReused means that a valid header was presented twice.
+var errAuthReused = errors.New("tunnel: auth header already used")
 
 type registeredSession struct {
 	session  *yamux.Session
@@ -215,7 +260,8 @@ func (r *Registry) Counters() (uint64, uint64, uint64) {
 //
 //  1. Validates request headers (slot, signer, ts, auth).
 //  2. Looks up the slot's HMAC key via auth.
-//  3. Verifies the HMAC + timestamp window.
+//  3. Verifies the HMAC + timestamp window, and that the
+//     header was not used before.
 //  4. Hijacks the connection.
 //  5. Wraps the connection in yamux.Client and registers it.
 //  6. Blocks (in the goroutine of the request) until the
@@ -277,6 +323,18 @@ func HandleUpgrade(reg *Registry, auth Authenticator, logf func(string, ...any))
 		if !VerifyAuth(key, authIn, gotAuth) {
 			logf("tunnel-upgrade: bad auth", "slot", slot, "signer", signer, "remote", r.RemoteAddr)
 			http.Error(w, "bad auth", http.StatusUnauthorized)
+			return
+		}
+		// VerifyAuth accepted gotAuth, so it is 32 bytes of hex.
+		// The decoded bytes are the key: hex case must not matter.
+		var mac [sha256.Size]byte
+		if _, err := hex.Decode(mac[:], []byte(gotAuth)); err != nil {
+			http.Error(w, "bad auth", http.StatusUnauthorized)
+			return
+		}
+		if err := reg.useAuthOnce(mac, ts, time.Now); err != nil {
+			logf("tunnel-upgrade: auth refused", "err", err.Error(), "slot", slot, "signer", signer, "remote", r.RemoteAddr)
+			http.Error(w, err.Error(), http.StatusUnauthorized)
 			return
 		}
 
