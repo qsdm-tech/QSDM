@@ -293,7 +293,7 @@
     "webpack-merge": "^5.8.0"
   },
   "overrides": {
-    "semver": "7.8.5",
+    "semver": "7.8.6",
     "uuid": "$uuid",
     "basic-ftp": "^6.2.4",
     "websocket-driver": "^0.8.3",
