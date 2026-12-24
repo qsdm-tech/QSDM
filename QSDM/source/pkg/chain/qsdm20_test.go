@@ -475,7 +475,7 @@ func TestQSDM20TransactionShape(t *testing.T) {
 func TestQSDM20SignatureChecks(t *testing.T) {
 	w := newQSDM20Wallet(t)
 	other := newQSDM20Wallet(t)
-	good := w.signedTx(t, 0, 0, qsdm20Burn(qsdm20HexA, "3"))
+	good := w.signedTx(t, 0, 100, qsdm20Burn(qsdm20HexA, "3"))
 	if _, err := VerifyQSDM20Tx(good); err != nil {
 		t.Fatalf("valid signature refused: %v", err)
 	}
@@ -492,7 +492,7 @@ func TestQSDM20SignatureChecks(t *testing.T) {
 	// same digest: the key does not hash to the sender.
 	wrongKey := cloneTx(good)
 	otherSig := make([]byte, mldsa87.SignatureSize)
-	digest := QSDM20SigningDigest(w.address, 0, 0, qsdm20Burn(qsdm20HexA, "3"))
+	digest := QSDM20SigningDigest(w.address, 0, 100, qsdm20Burn(qsdm20HexA, "3"))
 	if err := mldsa87.SignTo(other.private, digest, nil, true, otherSig); err != nil {
 		t.Fatal(err)
 	}
@@ -508,13 +508,13 @@ func TestQSDM20SignatureChecks(t *testing.T) {
 	changed := cloneTx(good)
 	a := qsdm20Burn(qsdm20HexA, "4")
 	changed.Payload, _ = json.Marshal(a)
-	changed.ID = QSDM20TxID(QSDM20SigningDigest(w.address, 0, 0, a))
+	changed.ID = QSDM20TxID(QSDM20SigningDigest(w.address, 0, 100, a))
 	if _, err := VerifyQSDM20Tx(changed); !errors.Is(err, ErrQSDM20Signature) {
 		t.Fatalf("changed amount with a valid id: %v", err)
 	}
 
 	// The same signature does not verify for another sender's transaction.
-	moved := w.signedTx(t, 1, 0, qsdm20Burn(qsdm20HexA, "3"))
+	moved := w.signedTx(t, 1, 100, qsdm20Burn(qsdm20HexA, "3"))
 	moved.Signature = good.Signature
 	if _, err := VerifyQSDM20Tx(moved); !errors.Is(err, ErrQSDM20Signature) {
 		t.Fatalf("signature reused at another nonce: %v", err)
@@ -523,7 +523,7 @@ func TestQSDM20SignatureChecks(t *testing.T) {
 
 func TestQSDM20AdmissionChecker(t *testing.T) {
 	w := newQSDM20Wallet(t)
-	tx := w.signedTx(t, 0, 0, qsdm20Create("ADM", "Admission", 0, "1", "1", QSDM20MintNone, ""))
+	tx := w.signedTx(t, 0, 100, qsdm20Create("ADM", "Admission", 0, "1", "1", QSDM20MintNone, ""))
 	var calls int
 	next := func(*mempool.Tx) error { calls++; return nil }
 	height := uint64(99)
@@ -564,5 +564,31 @@ func TestQSDM20AdmissionChecker(t *testing.T) {
 	}
 	if err := check(nil); err == nil {
 		t.Fatal("nil transaction admitted")
+	}
+}
+
+// TestQSDM20MinFee: a fee below 100 dust is refused by the stateless check, at
+// admission, in a block and at apply; 100 dust is accepted (QSDM_20.md, "Fee").
+func TestQSDM20MinFee(t *testing.T) {
+	setQSDM20ActivationForTest(t, 100)
+	SetRC1120RulesHeight(100)
+	t.Cleanup(func() { SetRC1120RulesHeight(0) })
+	admit := QSDM20AdmissionChecker(func() (uint64, bool) { return 100, true }, nil)
+	for _, tc := range []struct {
+		dust uint64
+		ok   bool
+	}{{0, false}, {1, false}, {99, false}, {QSDM20MinFeeDust, true}, {101, true}} {
+		w := newQSDM20Wallet(t)
+		tx := w.signedTx(t, 0, tc.dust, qsdm20Create("FEE", "Fee floor", 0, "1", "1", QSDM20MintNone, ""))
+		_, verifyErr := VerifyQSDM20Tx(tx)
+		blockErr := CheckBlockTxRules(&Block{Height: 100, Transactions: []*mempool.Tx{tx}})
+		for name, err := range map[string]error{"verify": verifyErr, "admission": admit(tx), "block": blockErr} {
+			if (err == nil) != tc.ok {
+				t.Errorf("fee %d dust, %s: err = %v, want accepted = %v", tc.dust, name, err, tc.ok)
+			}
+			if err != nil && !strings.Contains(err.Error(), "100 dust minimum") {
+				t.Errorf("fee %d dust, %s: %v does not name the minimum", tc.dust, name, err)
+			}
+		}
 	}
 }
