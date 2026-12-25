@@ -380,10 +380,15 @@ describe('diagnostics report', () => {
       (items[1].click as () => void)();
       expect(dialog.showSaveDialog).toHaveBeenCalledTimes(1);
 
-      (items[2].click as () => void)();
-      await new Promise((resolve) => {
-        setTimeout(resolve, 50);
+      // The folder is made on disk first: wait for the call itself, not a time.
+      const opened = new Promise<void>((resolve) => {
+        (shell.openPath as jest.Mock).mockImplementation(async () => {
+          resolve();
+          return '';
+        });
       });
+      (items[2].click as () => void)();
+      await opened;
       expect(shell.openPath).toHaveBeenCalledWith(diagnosticsDir);
     });
   });
