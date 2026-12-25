@@ -239,6 +239,10 @@ Hive exposes the same trusted dashboard from Wallet settings. Onboarding
 shows only production-enabled sign-in methods. Today QSDM Account sign-in uses
 the Hive wallet only; email and Telegram sign-in are turned off.
 
+Extension 0.7.0 with Hive 1.4.32 lets a connected website ask for a QSDM-20 token transaction: create a token, send,
+mint or burn one, or close its minting. Hive checks every field, names an existing token from the chain, and shows one
+approval. After you approve, Hive signs with the active wallet and sends it. See [QSDM-20 tokens](QSDM_20.md).
+
 ## Tasks in Hive
 
 - **QSDM Miner** requires an NVIDIA Turing-or-newer GPU (CUDA compute capability 7.5+); GPU mining is NVIDIA today. Hive runs the GPU proof of work (see [Mining protocol v2](MINING_PROTOCOL_V2.md)) through the packaged CUDA solver and refuses to start the task if that solver, a compatible driver, or the GPU is unavailable. Hive signs each proof with the unlocked Hive wallet (the miner operator signature) and does not start the miner while the wallet is locked. Mining is open to every enrolled miner in 7-day windows that renew automatically; see [Mining today](MINING_TODAY.md). Windows and Linux release builds fail before publication if either mining executable is missing. Concurrent restore and startup requests share one launch operation, so one Hive task supervises one CUDA miner. On Linux it recognizes the same packaged miner across AppImage mount changes and adopts that process after an unclean Hive restart instead of launching a conflicting duplicate. It also ignores obsolete protected Windows miner services instead of adopting them as the current task. A zero-balance signer may choose **Use mining earnings**: accepted mining rewards fill the 10 CELL slashable bond first, then subsequent rewards become spendable. Operators who already hold CELL may still lock the bond immediately.

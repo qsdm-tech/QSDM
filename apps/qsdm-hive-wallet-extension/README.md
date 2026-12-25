@@ -158,7 +158,8 @@ const transfer = await window.qsdm.request({
 ```
 
 Supported website methods are `qsdm_requestAccounts`, `qsdm_accounts`,
-`qsdm_getBalance`, `qsdm_signMessage`, `qsdm_sendTransaction`, and
+`qsdm_getBalance`, `qsdm_signMessage`, `qsdm_sendTransaction`,
+`qsdm_sendTokenTransaction`, `qsdm_tokenTransactionStatus`, and
 `qsdm_disconnect`. `qsdm_openOnboarding` is an extension-local navigation
 request: it opens the internal onboarding page and never reaches Hive or QSDM
 Core.
@@ -182,6 +183,51 @@ Hive shows no approval and signs nothing, and the request rejects with an
 `Error` whose message is Hive's refusal text. That text begins
 `QSDM Hive signs plain text only.`, says which messages Hive does not sign, and
 ends `Nothing was signed.`
+
+### QSDM-20 tokens
+
+With extension 0.7.0 and QSDM Hive 1.4.32 or later, a connected website can ask
+for a token transaction. The payload is a QSDM-20 action exactly as in
+[QSDM_20.md](../../QSDM/docs/docs/QSDM_20.md): `create`, `mint`, `transfer`,
+`burn` or `renounce`, with amounts as base-unit strings.
+
+```js
+let answer = await window.qsdm.request({
+  method: "qsdm_sendTokenTransaction",
+  params: {
+    payload: {
+      action: "create",
+      symbol: "GOLD",
+      name: "Gold",
+      decimals: 8,
+      max_supply: "100000000000000000",
+      initial_supply: "0",
+      mint: "issuer",
+    },
+  },
+});
+while (answer.state === "waiting" || answer.state === "sending") {
+  answer = await window.qsdm.request({
+    method: "qsdm_tokenTransactionStatus",
+    params: { request_id: answer.request_id, state: answer.state },
+  });
+}
+```
+
+Hive refuses a malformed action at once. Otherwise it answers with a
+`request_id` and shows its approval window; a status request waits up to 20
+seconds for the next state. The final states are:
+
+- `sent`: the network took it. `tx_id` is the transaction, `token` the token ID.
+- `unknown`: no answer came back from the network. Read the receipt of `tx_id`
+  before asking again.
+- `rejected`: the person pressed Reject. Nothing was signed.
+- `failed`: `error` says why.
+
+Hive signs with the active wallet, adds the network fee of 100 dust
+(0.000001 CELL, burned) and sends the transaction itself. One request per
+website can be open at a time. An older extension or Hive rejects the request
+with an `Error` that begins `Unsupported QSDM wallet method`.
 
 ## Verification
 

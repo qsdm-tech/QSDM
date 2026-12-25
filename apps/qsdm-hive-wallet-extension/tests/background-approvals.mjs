@@ -120,6 +120,10 @@ const hiveWith = (connected = new Set()) => (m) => {
       return connected.has(m.origin) ? { ok: true, result: { transaction_id: "tx-123" } } : { ok: false, error: "site not connected" };
     case "qsdm_signMessage":
       return { ok: true, result: { signature: "sig" } };
+    case "qsdm_sendTokenTransaction":
+      return { ok: true, result: { request_id: "r1", state: "waiting", asked: m.params } };
+    case "qsdm_tokenTransactionStatus":
+      return { ok: true, result: { request_id: m.params.request_id, state: "sent" } };
     default:
       return { ok: false, error: `unexpected ${m.method}` };
   }
@@ -205,6 +209,20 @@ const hiveWith = (connected = new Set()) => (m) => {
     assert.equal(h.log.windows.length, 0);
     assert.deepEqual(h.response(s), { ok: false, error: "site not connected" });
     console.log("unconnected site send: passes to Hive, no window: ok");
+  }
+  // A token transaction goes to Hive as it is, without a second window here.
+  {
+    const h = load(hiveWith(new Set([SITE])));
+    const params = { payload: { action: "renounce", token: "c".repeat(64) } };
+    const s = h.fromSite(SITE, "qsdm_sendTokenTransaction", params);
+    await tick(30);
+    const status = h.fromSite(SITE, "qsdm_tokenTransactionStatus", { request_id: "r1", state: "waiting" });
+    await tick(30);
+    assert.equal(h.log.windows.length, 0);
+    assert.deepEqual(h.log.native, [`qsdm_sendTokenTransaction@${SITE}`, `qsdm_tokenTransactionStatus@${SITE}`]);
+    assert.deepEqual(h.response(s), { ok: true, result: { request_id: "r1", state: "waiting", asked: params } });
+    assert.deepEqual(h.response(status), { ok: true, result: { request_id: "r1", state: "sent" } });
+    console.log("token transaction: straight to Hive, no window: ok");
   }
   // 7. Hive closed: no window, Hive's own error.
   {

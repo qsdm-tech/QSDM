@@ -167,6 +167,12 @@ const readBody = (request) =>
     request.on("error", reject);
   });
 
+const TOKEN_ACTION = {
+  action: "burn",
+  token: "c".repeat(64),
+  amount: "1",
+};
+
 const responseFor = (payload) => {
   assert.equal(payload.version, PROVIDER_VERSION);
   const internal = payload.origin === "qsdm-extension://wallet-popup";
@@ -217,6 +223,17 @@ const responseFor = (payload) => {
       assert.equal(payload.params?.recipient, TEST_ADDRESS);
       assert.ok([0.125, 0.25, 0.5].includes(payload.params?.amount));
       return { transactionId: "mock-qsdm-transaction" };
+    case "qsdm_sendTokenTransaction":
+      assert.equal(internal, false);
+      assert.equal(connected, true);
+      assert.deepEqual(payload.params, { payload: TOKEN_ACTION });
+      return { request_id: "mock-request", state: "waiting" };
+    case "qsdm_tokenTransactionStatus":
+      assert.deepEqual(payload.params, {
+        request_id: "mock-request",
+        state: "waiting",
+      });
+      return { request_id: "mock-request", state: "sent", tx_id: "mock-token-tx" };
     case "qsdm_disconnect":
       connected = false;
       return { disconnected: true };
@@ -778,7 +795,7 @@ const runProviderChecks = async (browser, testUrl) => {
     timeout: 15000,
   });
 
-  return page.evaluate(async () => {
+  return page.evaluate(async (tokenAction) => {
     const accountEvents = [];
     window.qsdm.on("accountsChanged", (accounts) =>
       accountEvents.push(accounts)
@@ -810,6 +827,14 @@ const runProviderChecks = async (browser, testUrl) => {
         amount: 0.125,
       },
     });
+    const tokenRequest = await window.qsdm.request({
+      method: "qsdm_sendTokenTransaction",
+      params: { payload: tokenAction },
+    });
+    const tokenResult = await window.qsdm.request({
+      method: "qsdm_tokenTransactionStatus",
+      params: tokenRequest,
+    });
     const disconnected = await window.qsdm.request({
       method: "qsdm_disconnect",
     });
@@ -822,12 +847,13 @@ const runProviderChecks = async (browser, testUrl) => {
       balance,
       signature,
       transaction,
+      tokenResult,
       unsupportedError,
       disconnected,
       finalAccounts,
       accountEvents,
     };
-  });
+  }, TOKEN_ACTION);
 };
 
 const runWebWalletChecks = async (browser, testUrl) => {
@@ -1333,6 +1359,11 @@ try {
   assert.equal(result.balance.token, "CELL");
   assert.equal(result.signature.signature, "mock-ml-dsa-signature");
   assert.equal(result.transaction.transactionId, "mock-qsdm-transaction");
+  assert.deepEqual(result.tokenResult, {
+    request_id: "mock-request",
+    state: "sent",
+    tx_id: "mock-token-tx",
+  });
   assert.match(result.unsupportedError, /Unsupported QSDM wallet method/);
   assert.deepEqual(result.disconnected, { disconnected: true });
   assert.deepEqual(result.finalAccounts, []);
@@ -1354,6 +1385,8 @@ try {
       "qsdm_getWalletInfo",
       "qsdm_accounts",
       "qsdm_sendTransaction",
+      "qsdm_sendTokenTransaction",
+      "qsdm_tokenTransactionStatus",
       "qsdm_disconnect",
       "qsdm_accounts",
     ]

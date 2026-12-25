@@ -151,6 +151,11 @@ const sendNative = (origin, method, params) =>
 // refuses the request without disturbing Hive. Continue hands the same request
 // to QSDM Hive, which shows it again and decides: Hive keeps the key and the
 // site permissions, and its approval stays the only one that signs or connects.
+//
+// A token transaction (qsdm_sendTokenTransaction) goes straight to Hive: Hive
+// answers it at once with a request ID, reads the token from the chain and shows
+// the one approval, with every field. The site then asks for the result with
+// qsdm_tokenTransactionStatus, which Hive answers only for the same site.
 const INTERNAL_ORIGIN = "qsdm-extension://wallet-popup";
 const APPROVAL_METHODS = new Set([
   "qsdm_requestAccounts",
