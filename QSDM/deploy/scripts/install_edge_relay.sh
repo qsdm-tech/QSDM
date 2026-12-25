@@ -5,8 +5,8 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 # shellcheck source=lib/qsdm-caddy-site.sh
 source "${script_dir}/lib/qsdm-caddy-site.sh"
 
-relay_version="${QSDM_EDGE_RELAY_VERSION:-1.3.7}"
-relay_sha256="${QSDM_EDGE_RELAY_SHA256:-ecb0e3ed148880d6fbe0d3d9835b3c500273de0fe8f0602ce1d67844095e64bd}"
+relay_version="${QSDM_EDGE_RELAY_VERSION:-1.3.8}"
+relay_sha256="${QSDM_EDGE_RELAY_SHA256:-ef445df5c4614fb17ea4e7578a920217a3685519260163cf0ddab462dd4e6a24}"
 source_binary="${QSDM_EDGE_RELAY_SOURCE:-/var/www/qsdm/downloads/qsdm-edge-agent-${relay_version}-linux-x86_64}"
 install_root="/opt/qsdm-edge"
 config_root="/etc/qsdm-edge"

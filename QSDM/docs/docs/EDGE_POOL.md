@@ -43,11 +43,11 @@ This protocol is intended for a trusted laboratory. Do not expose the Relay as a
 
 ## Downloads
 
-The current QSDM Hive source packages Edge Control 1.3.7, Agent 1.3.7, and the CUDA helper. Additional trusted computers can use:
+QSDM Hive 1.4.31 packages Edge Control 1.3.8, Agent 1.3.8 and the CUDA helper (Hive 1.4.30 and older: 1.3.7). Additional trusted computers can use:
 
-- [Windows x86-64 Edge Control bundle](https://qsdm.tech/downloads/qsdm-edge-agent-1.3.7-windows-x86_64.zip)
-- [Linux x86-64 Edge Control bundle](https://qsdm.tech/downloads/qsdm-edge-agent-1.3.7-linux-x86_64.tar.gz)
-- [Edge Control checksums](https://qsdm.tech/downloads/qsdm-edge-agent-1.3.7-SHA256SUMS.txt)
+- [Windows x86-64 Edge Control bundle](https://qsdm.tech/downloads/qsdm-edge-agent-1.3.8-windows-x86_64.zip)
+- [Linux x86-64 Edge Control bundle](https://qsdm.tech/downloads/qsdm-edge-agent-1.3.8-linux-x86_64.tar.gz)
+- [Edge Control checksums](https://qsdm.tech/downloads/qsdm-edge-agent-1.3.8-SHA256SUMS.txt)
 
 ## Edge Control GUI
 
