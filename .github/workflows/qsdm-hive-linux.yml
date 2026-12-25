@@ -44,7 +44,7 @@ jobs:
 
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "22.12.0"
+          node-version: "22.24.0"
           cache: npm
           cache-dependency-path: |
             apps/qsdm-hive/qsdm-hive-main/package-lock.json
@@ -135,6 +135,20 @@ jobs:
       - name: Package AppImage and tarball
         working-directory: apps/qsdm-hive/qsdm-hive-main
         run: npx electron-builder build --linux AppImage tar.gz --x64 --publish never --config.directories.output=release/build-linux
+
+      # The smoke test below reads linux-unpacked, not the tarball people download. The packer only
+      # warns when it skips a file, so compare the two: every path, type, link, executable bit and byte.
+      - name: Check that the tarball holds every packaged file
+        working-directory: apps/qsdm-hive/qsdm-hive-main
+        run: |
+          set -euo pipefail
+          v=$(node -p "require('./release/app/package.json').version")
+          got="$RUNNER_TEMP/tarball"; mkdir -p "$got"
+          tar -xzf "release/build-linux/qsdm-hive-$v-linux-x64.tar.gz" -C "$got" --strip-components=1
+          list() { (cd "$1" && find . -mindepth 1 \( -type f -perm -u+x -printf 'x %P\n' \) -o -printf '%y %P %l\n' | sort); }
+          diff <(list release/build-linux/linux-unpacked) <(list "$got")
+          diff -r --no-dereference release/build-linux/linux-unpacked "$got"
+          echo "tarball: $(list "$got" | wc -l) entries, the same as linux-unpacked"
 
       - name: Smoke test packaged Hive renderer
         working-directory: apps/qsdm-hive/qsdm-hive-main

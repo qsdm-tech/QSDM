@@ -1,3 +1,14 @@
+## [1.4.31]
+
+- Edge programs 1.3.8, built from this release's source. Hive 1.4.30 still carried 1.3.7 from September.
+  - A Relay needs two different credentials, one for its workers and one for Mother Hive, and does not start with the same one for both. If you start a Relay yourself with a single `--token-file`, create a second credential with `qsdm-edge-agent token --out mother-hive.token` and use `--agent-token-file` and `--mother-token-file`.
+  - Verified work up to 23 hours old is settled in later proofs instead of being skipped.
+  - A settlement proof the network cannot accept no longer holds up the ones after it: it expires, or `POST /v1/proofs/discard` drops it.
+- Wallet files: Hive and `qsdmcli` refuse a file that asks for more than 10,000,000 password rounds, which could keep them busy for hours. QSDM wallet files use 600,000.
+- Libraries: parse5 8.1.1, axios 1.23.0, DOMPurify 3.5.0 and semver 7.8.6; for the build only, tar 8.2.1, domutils 4.1.2, css-what 8.1.0 and http-cache-semantics 4.3.0. Release builds use Node 22.24.0.
+- Linux tar.gz: the build now compares the finished archive with the packaged app, file by file.
+- Native programs: `qsdmcli`, the miner, the Edge agent and Edge control are built from this release's source; the wallet host, the CUDA solver and the Edge GPU helper are the same files as in Hive 1.4.30. The browser wallet extension stays 0.6.1.
+
 ## [1.4.30]
 
 - Website and link messages: Hive signs plain text only. It refuses any other message before its own approval window opens and tells the site the reason. QSDM Account sign-in and wallet-link messages and game link codes are signed as before.

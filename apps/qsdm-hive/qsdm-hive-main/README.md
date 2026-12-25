@@ -16,7 +16,7 @@ QSDM Hive is a desktop application for operating a QSDM task node. It provides a
 
 ## Prerequisites
 
-- Node.js 22.12 or newer, with npm 10.9 or newer
+- Node.js 22.24 or newer, with npm 10.9 or newer
 - npm or yarn
 - Git, if you are cloning from a repository
 
