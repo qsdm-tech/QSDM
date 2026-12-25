@@ -18,6 +18,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2026-12-25 | Hive release | QSDM Hive 1.4.31 | Recommended; Hive 1.4.30 keeps working (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand). Every Hive older than 1.4.30 must update |
 | 2026-12-12 | Hive release | QSDM Hive 1.4.30 | Yes: every older Hive must update (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand) |
 | 2026-12-02 | Hive release | QSDM Hive 1.4.29 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
 | 2026-12-01 | Hive release | QSDM Hive 1.4.28 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
@@ -68,9 +69,28 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2026-12-25: QSDM Hive 1.4.31
+
+- **What changed:** Hive 1.4.31 for Windows x64 and Linux x86-64 is the current
+  release. It packages Edge Control and Edge Agent 1.3.8: a Relay needs two
+  different credentials, one for its workers and one for Mother Hive
+  ([Edge pool](EDGE_POOL.md)). Hive and `qsdmcli` refuse a wallet file that asks for
+  more than 10,000,000 password rounds, and the libraries are newer. `qsdmcli`, the
+  miner and the Edge programs are rebuilt; the wallet host and the browser wallet
+  extension 0.6.1 are the same files as in Hive 1.4.30.
+- **What you should do:** update when it suits you; Hive 1.4.30 keeps working, and every
+  Hive older than 1.4.30 must update. If you start a Relay yourself with a single
+  credential, create a second one first. The standalone Agent and Relay bundle for
+  your other computers is 1.3.8 too. On Windows and with the
+  Linux AppImage, open Hive and click Restart to update when it shows it. With the
+  Linux tar.gz or on a Mac, quit QSDM Hive first, then install 1.4.31 by hand. Hive
+  1.4.20 (Windows) and 1.4.17 (Linux) cannot update themselves: install 1.4.31 by
+  hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
 ## 2026-12-12: QSDM Hive 1.4.30
 
-- **What changed:** Hive 1.4.30 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.30 for Windows x64 and Linux x86-64 became the current
   release. Hive signs website and link messages only when they are plain text, and
   tells the website why when it refuses one; QSDM Account sign-in and game wallet
   links work as before. The `qsdm-hive://sign-message` link is retired. `qsdmcli`

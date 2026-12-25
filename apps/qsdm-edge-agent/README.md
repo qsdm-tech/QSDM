@@ -22,11 +22,11 @@ This is not a public anonymous enrollment mechanism. Do not expose the Relay dir
 
 ## Downloads
 
-- Windows x86-64 bundle: `https://qsdm.tech/downloads/qsdm-edge-agent-1.3.7-windows-x86_64.zip`
-- Linux x86-64 bundle: `https://qsdm.tech/downloads/qsdm-edge-agent-1.3.7-linux-x86_64.tar.gz`
-- Checksums: `https://qsdm.tech/downloads/qsdm-edge-agent-1.3.7-SHA256SUMS.txt`
+- Windows x86-64 bundle: `https://qsdm.tech/downloads/qsdm-edge-agent-1.3.8-windows-x86_64.zip`
+- Linux x86-64 bundle: `https://qsdm.tech/downloads/qsdm-edge-agent-1.3.8-linux-x86_64.tar.gz`
+- Checksums: `https://qsdm.tech/downloads/qsdm-edge-agent-1.3.8-SHA256SUMS.txt`
 
-The current QSDM Hive source packages Edge Control 1.3.8, Agent 1.3.8, and the CUDA helper (Hive 1.4.30 and earlier carry 1.3.7). Standalone bundles are for additional laboratory computers.
+QSDM Hive 1.4.31 packages Edge Control 1.3.8, Agent 1.3.8, and the CUDA helper (Hive 1.4.30 and earlier: 1.3.7). Standalone bundles are for additional laboratory computers.
 
 ## Edge Control GUI
 
