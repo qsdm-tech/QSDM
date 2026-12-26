@@ -1,11 +1,18 @@
+import { createHash } from 'crypto';
 import http from 'http';
+
+import {
+  QSDM_CANONICAL_GENESIS_HASH,
+  QSDM_CANONICAL_GENESIS_STATE_ROOT,
+} from '../../src/config/qsdm';
 
 import type { AddressInfo } from 'net';
 
 // A local stand-in for api.qsdm.tech and qsdm.tech during the e2e tests.
-// It answers the two things the tests check (the wallet history and the bug
-// bounty ledger) and 404 for everything else, so Hive never reaches the real
-// network. Every request is recorded.
+// It answers the things the tests check (the wallet history, the bug bounty
+// ledger and, once a test sets `takesTokens`, token transactions) and 404 for
+// everything else, so Hive never reaches the real network. Every request is
+// recorded.
 
 export const E2E_HUNTER = 'e2e-hunter';
 export const E2E_HUNTER_ADDRESS = 'ab'.repeat(32);
@@ -17,8 +24,25 @@ export type MockRequest = {
   query: URLSearchParams;
 };
 
+export type SubmittedToken = {
+  body: {
+    sender: string;
+    nonce: number;
+    fee_dust: number;
+    payload: Record<string, unknown>;
+    public_key: string;
+    signature: string;
+  };
+  digest: Buffer;
+  txId: string;
+  token: string;
+};
+
 export type MockApi = {
   url: string;
+  // Answer as the QSDM network does for a token transaction.
+  takesTokens: boolean;
+  submittedTokens: SubmittedToken[];
   requests: MockRequest[];
   close: () => Promise<void>;
 };
@@ -106,8 +130,80 @@ const bountyLedger = () => ({
   ],
 });
 
+// The public signing rules (QSDM_20.md, "Signature" and "Token id"), written
+// here a second time so the test does not trust Hive's or qsdmcli's own result.
+const lengthPrefixed = (fields: Array<[string, unknown]>) =>
+  createHash('sha256')
+    .update(
+      fields
+        .map(([tag, value]) => {
+          const text = String(value ?? '');
+          return `|${tag}:${Buffer.byteLength(text)}:${text}`;
+        })
+        .join('')
+    )
+    .digest();
+
+const CREATE_FIELDS = [
+  'symbol',
+  'name',
+  'decimals',
+  'max_supply',
+  'initial_supply',
+  'mint',
+  'mint_limit',
+];
+
+const readSubmittedToken = (body: SubmittedToken['body']): SubmittedToken => {
+  const digest = lengthPrefixed([
+    ['domain', 'qsdm/token/v1/tx'],
+    ['sender', body.sender],
+    ['nonce', body.nonce],
+    ['fee_dust', body.fee_dust],
+    ['action', body.payload.action],
+    ...CREATE_FIELDS.map((field): [string, unknown] => [
+      field,
+      body.payload[field],
+    ]),
+  ]);
+  return {
+    body,
+    digest,
+    txId: `qsdm20-${digest.toString('hex')}`,
+    token: lengthPrefixed([
+      ['domain', 'qsdm/token/v1/id'],
+      ['creator', body.sender],
+      ['nonce', body.nonce],
+    ]).toString('hex'),
+  };
+};
+
+const TIP = 1500000;
+const chainBlock = (height: number) =>
+  height === 0
+    ? {
+        height,
+        hash: QSDM_CANONICAL_GENESIS_HASH,
+        state_root: QSDM_CANONICAL_GENESIS_STATE_ROOT,
+      }
+    : { height, hash: 'e2'.repeat(32), state_root: 'e3'.repeat(32) };
+
+const tokenNetworkAnswer = (url: URL): unknown => {
+  if (url.pathname === '/api/v1/status') return { chain_tip: TIP, peers: 1 };
+  if (url.pathname === '/api/v1/chain/blocks') {
+    return { blocks: [chainBlock(Number(url.searchParams.get('from')))] };
+  }
+  if (url.pathname === '/api/v1/mining/account') {
+    const address = url.searchParams.get('address');
+    return { address, balance: 1, nonce: 4, present: true };
+  }
+  return undefined;
+};
+
 export const startMockApi = async (): Promise<MockApi> => {
   const requests: MockRequest[] = [];
+  const submittedTokens: SubmittedToken[] = [];
+  const network = { takesTokens: false };
   const server = http.createServer((req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     requests.push({
@@ -128,6 +224,35 @@ export const startMockApi = async (): Promise<MockApi> => {
       json(res, 200, bountyLedger());
       return;
     }
+    if (network.takesTokens) {
+      if (url.pathname === '/api/v1/qsdm20/submit' && req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        req.on('data', (chunk: Buffer) => chunks.push(chunk));
+        req.on('end', () => {
+          const signed = readSubmittedToken(
+            JSON.parse(
+              Buffer.concat(chunks).toString('utf8')
+            ) as SubmittedToken['body']
+          );
+          submittedTokens.push(signed);
+          json(res, 200, {
+            tx_id: signed.txId,
+            action: signed.body.payload.action,
+            sender: signed.body.sender,
+            nonce: signed.body.nonce,
+            token: signed.token,
+            status: 'accepted',
+            mempool_status: 'submitted',
+          });
+        });
+        return;
+      }
+      const answer = tokenNetworkAnswer(url);
+      if (answer) {
+        json(res, 200, answer);
+        return;
+      }
+    }
     json(res, 404, { error: 'not served by the e2e mock' });
   });
   await new Promise<void>((resolve) => {
@@ -137,6 +262,13 @@ export const startMockApi = async (): Promise<MockApi> => {
   return {
     url: `http://127.0.0.1:${port}`,
     requests,
+    submittedTokens,
+    get takesTokens() {
+      return network.takesTokens;
+    },
+    set takesTokens(on: boolean) {
+      network.takesTokens = on;
+    },
     close: () =>
       new Promise<void>((resolve) => {
         server.closeAllConnections?.();

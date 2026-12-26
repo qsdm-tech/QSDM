@@ -1,3 +1,10 @@
+## [1.4.32]
+
+- Tokens in one step: a website you connected, such as blackbeard.finance, can ask Hive to create a QSDM-20 token, to send, mint or burn one, or to close its minting. Hive checks every field, reads an existing token from the chain, and shows one approval with every detail. After you approve, Hive signs with the active wallet and sends it; the network fee is 0.000001 CELL (burned). For Windows and Linux.
+- Browser wallet extension 0.7.0: websites reach this with `qsdm_sendTokenTransaction` and `qsdm_tokenTransactionStatus`. An older extension keeps working for everything else.
+- Token transactions and CELL sends from one wallet take turns in Hive, because they share one nonce.
+- Native programs: `qsdmcli`, the miner, the Edge agent and Edge control (1.3.8) are built from this release's source; the wallet host, the CUDA solver and the Edge GPU helper are the same files as in Hive 1.4.31.
+
 ## [1.4.31]
 
 - Edge programs 1.3.8, built from this release's source. Hive 1.4.30 still carried 1.3.7 from September.

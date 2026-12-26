@@ -36,6 +36,10 @@ it. Hive removes those temporary files during shutdown.
   The other button hands the same request to Hive, which shows it again and
   stays the only place that connects or signs. One request per site waits at a
   time; a site that is already connected reconnects without a window.
+- A QSDM-20 token transaction goes straight to Hive's approval, the only one it
+  needs. Hive reads each field itself, refuses an unknown or malformed one,
+  names an existing token from the chain, and shows what it will sign. The site
+  gets a request ID and can ask for that request's result; other sites cannot.
 - The wallet pages (`popup.html`, `approve.html`) run under a
   Content-Security-Policy with `connect-src 'none'`. The background worker
   reads three public, read-only QSDM API paths for them (`/status` and

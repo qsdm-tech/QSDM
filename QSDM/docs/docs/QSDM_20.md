@@ -1,8 +1,7 @@
 # QSDM-20 tokens (version 1)
 
-Status: scheduled. Node release `hardened-legacy-20261202-d7ffcd4-hl2-edge-go12611-ids-pqe-qsdm20` turns QSDM-20 on from block
-**1,400,000** (about 18 December 2026 at 10-second blocks). Below that block nothing on the chain
-changes; from it, anyone can create and send tokens. See [Activation](#activation).
+Status: active since block **1,400,000** (18 December 2026, 19:09 UTC). Anyone can create and send tokens. See
+[Activation](#activation).
 
 QSDM-20 lets anyone create a token on QSDM and send it to any QSDM address. Tokens live in the
 chain's state next to CELL balances. Every token action is an ordinary QSDM transaction:
@@ -46,9 +45,12 @@ allowed only while minted + amount <= `max_supply`, so burning never makes room 
 
 ### Field rules
 
-- `symbol`: 1 to 12 characters, `A` to `Z` and `0` to `9`. Symbols are not unique; the token id is.
-- `name`: 1 to 48 characters (Unicode code points) of valid UTF-8, none of them a control
-  character (Unicode category Cc).
+- `symbol`: 1 to 12 characters, `A` to `Z` and `0` to `9`.
+- `name`: 1 to 48 characters of `A` to `Z`, `a` to `z`, `0` to `9`, space, `.`, `-`, `&` and `'`, with at least one
+  letter or digit.
+- No two tokens share a symbol or a name: the network refuses a `create` whose symbol or name looks the same as an
+  existing one. Capitals, spaces and punctuation do not count, and 0/O, 1/I/l, 5/S and 8/B count as the same. `CELL`
+  and `QSDM` are reserved. A name can still be close to another, so identify a token by its id.
 - `decimals`: an integer from 0 to 18. Amounts are always whole base units; wallets divide by
   10^decimals to show them.
 - `max_supply`, `initial_supply`, `mint_limit`, `amount`: base units as a decimal string without
@@ -271,7 +273,12 @@ The full request and response shapes are in `openapi.yaml`.
 
 ## Wallets and tools
 
-Three tools build, sign and submit token transactions. Reads work against any node that serves
+The simplest way is QSDM Hive 1.4.32 or newer on Windows or Linux with its browser extension 0.7.0 or newer: a website
+you connected, such as blackbeard.finance, asks for the token transaction, Hive shows every detail, and after your
+approval Hive signs and sends it. For website developers:
+[the extension README](https://github.com/qsdm-tech/QSDM/tree/main/apps/qsdm-hive-wallet-extension#qsdm-20-tokens).
+
+Three more tools build, sign and submit token transactions. Reads work against any node that serves
 token state; the producer accepts submissions once the next block reaches the activation height and
 refuses them before it. Sign with `fee_dust` of at least 100 ([Fee](#fee)):
 

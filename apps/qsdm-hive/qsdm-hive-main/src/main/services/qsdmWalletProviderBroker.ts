@@ -19,9 +19,19 @@ import {
   checkQsdmTextMessage,
   QsdmTextMessageRefusedError,
 } from './qsdmTextMessagePolicy';
+import {
+  describeQsdmTokenAction,
+  parseQsdmTokenAction,
+  QsdmTokenActionError,
+} from './qsdmTokenAction';
+import {
+  fetchQsdmToken,
+  submitQsdmTokenTransaction,
+} from './qsdmTokenTransaction';
 import { submitQsdmWalletTransferIntent } from './qsdmWalletTransfer';
 
 import type { SignMessageKind } from './qsdmSignMessageOrigin';
+import type { QsdmTokenAction } from './qsdmTokenAction';
 import type { Event } from 'electron';
 import type {
   QsdmWalletProviderPermission,
@@ -35,6 +45,9 @@ const MAX_MESSAGE_BYTES = 16 * 1024;
 const CELL_DECIMAL_FACTOR = 1e8;
 const INTERNAL_EXTENSION_ORIGIN = 'qsdm-extension://wallet-popup';
 const SAFE_ADDRESS = /^[a-zA-Z0-9]{32,128}$/;
+// A status request is answered when something changes, or after this long.
+const TOKEN_STATUS_WAIT_MS = 20_000;
+const MAX_TOKEN_REQUESTS = 50;
 
 type WalletProviderMethod =
   | 'qsdm_ping'
@@ -45,6 +58,8 @@ type WalletProviderMethod =
   | 'qsdm_getBalance'
   | 'qsdm_signMessage'
   | 'qsdm_sendTransaction'
+  | 'qsdm_sendTokenTransaction'
+  | 'qsdm_tokenTransactionStatus'
   | 'qsdm_disconnect';
 
 interface WalletProviderRequest {
@@ -254,7 +269,8 @@ const confirmRequest = async ({
     : await dialog.showMessageBox(options);
   if (response.response !== 0) {
     throw new WalletProviderRequestError(
-      'The QSDM wallet request was rejected'
+      'The QSDM wallet request was rejected',
+      true
     );
   }
 };
@@ -364,6 +380,163 @@ const sendCell = async ({
     amount,
     expectedSender: address,
   });
+};
+
+// Token transactions (QSDM-20). A person may read the approval for longer than
+// one browser request lasts, so the request is answered at once with an ID, and
+// the site asks for its state until it is settled. An answer that arrives late
+// is never lost, and nothing is signed for a site that was told it failed.
+type TokenRequestState =
+  | 'waiting'
+  | 'sending'
+  | 'sent'
+  | 'unknown'
+  | 'rejected'
+  | 'failed';
+
+interface TokenRequest {
+  id: string;
+  origin: string;
+  action: QsdmTokenAction['action'];
+  state: TokenRequestState;
+  tx_id?: string;
+  token?: string;
+  sender: string;
+  error?: string;
+}
+
+const tokenRequests = new Map<string, TokenRequest>();
+let tokenRequestWaiters: Array<() => void> = [];
+
+const isOpenTokenRequest = ({ state }: TokenRequest) =>
+  state === 'waiting' || state === 'sending';
+
+const updateTokenRequest = (
+  request: TokenRequest,
+  change: Partial<TokenRequest>
+) => {
+  Object.assign(request, change);
+  const waiters = tokenRequestWaiters;
+  tokenRequestWaiters = [];
+  waiters.forEach((wake) => wake());
+};
+
+const tokenRequestAnswer = (request: TokenRequest) => ({
+  request_id: request.id,
+  action: request.action,
+  state: request.state,
+  sender: request.sender,
+  tx_id: request.tx_id,
+  token: request.token,
+  error: request.error,
+});
+
+const runTokenRequest = async (
+  request: TokenRequest,
+  action: QsdmTokenAction,
+  options: WalletProviderBrokerOptions
+) => {
+  const { origin, sender } = request;
+  try {
+    // Hive names the token from the chain, never from the website's words.
+    const token =
+      action.action === 'create'
+        ? undefined
+        : await fetchQsdmToken(action.token);
+    const approval = describeQsdmTokenAction(action, token, origin, sender);
+    options.showHive();
+    await enqueueApproval(() => confirmRequest(approval));
+    // The site may have been disconnected in Hive while the approval waited.
+    if (!getPermission(origin, sender)) {
+      throw new WalletProviderRequestError(
+        'This site is not connected to QSDM Hive. Nothing was signed.'
+      );
+    }
+    updateTokenRequest(request, { state: 'sending' });
+    updateTokenRequest(
+      request,
+      await submitQsdmTokenTransaction({ action, expectedSender: sender })
+    );
+  } catch (error) {
+    if (error instanceof WalletProviderRequestError && error.rejected) {
+      updateTokenRequest(request, {
+        state: 'rejected',
+        error: error.publicText,
+      });
+      return;
+    }
+    console.warn('QSDM token request failed', {
+      origin,
+      action: action.action,
+      reason: (error as Error)?.message,
+    });
+    updateTokenRequest(request, {
+      state: 'failed',
+      error: publicErrorText(error),
+    });
+  }
+};
+
+const startTokenRequest = async (
+  params: unknown,
+  origin: string,
+  address: string,
+  options: WalletProviderBrokerOptions
+) => {
+  let action: QsdmTokenAction;
+  try {
+    action = parseQsdmTokenAction(
+      (params as { payload?: unknown } | undefined)?.payload
+    );
+  } catch (error) {
+    throw new WalletProviderRequestError(publicErrorText(error));
+  }
+  await assertBrokerMaySign();
+  if (
+    [...tokenRequests.values()].some(
+      (request) => request.origin === origin && isOpenTokenRequest(request)
+    )
+  ) {
+    throw new WalletProviderRequestError(
+      'Another token request from this site is waiting in QSDM Hive.'
+    );
+  }
+  const request: TokenRequest = {
+    id: randomBytes(16).toString('hex'),
+    origin,
+    action: action.action,
+    state: 'waiting',
+    sender: address.toLowerCase(),
+  };
+  [...tokenRequests.values()]
+    .filter((old) => !isOpenTokenRequest(old))
+    .slice(0, Math.max(0, tokenRequests.size - MAX_TOKEN_REQUESTS + 1))
+    .forEach((old) => tokenRequests.delete(old.id));
+  tokenRequests.set(request.id, request);
+  runTokenRequest(request, action, options);
+  return tokenRequestAnswer(request);
+};
+
+const getTokenRequestStatus = async (params: unknown, origin: string) => {
+  const id = getStringParam(params, 'request_id');
+  // The state the site already knows: the answer waits for the next one.
+  const known = (params as { state?: unknown }).state;
+  const request = tokenRequests.get(id);
+  if (!request || request.origin !== origin) {
+    throw new WalletProviderRequestError(
+      'QSDM Hive does not know this token request'
+    );
+  }
+  if (isOpenTokenRequest(request) && request.state === known) {
+    await new Promise<void>((resolve) => {
+      const timer = setTimeout(resolve, TOKEN_STATUS_WAIT_MS);
+      tokenRequestWaiters.push(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    });
+  }
+  return tokenRequestAnswer(request);
 };
 
 export const handleWalletProviderRequest = async (
@@ -498,6 +671,14 @@ export const handleWalletProviderRequest = async (
     return sendCell({ request, origin, address, options });
   }
 
+  if (method === 'qsdm_sendTokenTransaction') {
+    return startTokenRequest(request.params, origin, address, options);
+  }
+
+  if (method === 'qsdm_tokenTransactionStatus') {
+    return getTokenRequestStatus(request.params, origin);
+  }
+
   throw new WalletProviderRequestError('Unsupported QSDM wallet method');
 };
 
@@ -526,16 +707,18 @@ const tokenMatches = (authorization: string | undefined, token: string) => {
 };
 
 class WalletProviderRequestError extends Error {
-  constructor(readonly publicText: string) {
+  // rejected: the person pressed Reject, or closed the approval window.
+  constructor(readonly publicText: string, readonly rejected = false) {
     super(publicText);
   }
 }
 
-// Only broker-authored request messages cross into the browser.
-export const publicErrorText = (error: unknown): string =>
-  error instanceof WalletProviderRequestError
-    ? error.publicText
-    : 'QSDM wallet request failed';
+// Only messages Hive wrote for websites cross into the browser.
+export const publicErrorText = (error: unknown): string => {
+  if (error instanceof WalletProviderRequestError) return error.publicText;
+  if (error instanceof QsdmTokenActionError) return error.message;
+  return 'QSDM wallet request failed';
+};
 
 const sendJson = (
   response: http.ServerResponse,

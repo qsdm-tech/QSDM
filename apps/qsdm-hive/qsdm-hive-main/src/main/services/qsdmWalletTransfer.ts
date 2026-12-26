@@ -56,7 +56,7 @@ const sameWalletAddress = (left?: string, right?: string) =>
   !!left?.trim() && left.trim().toLowerCase() === right?.trim().toLowerCase();
 
 // The signer files are the ACTIVE wallet's: nothing is signed for an address that is no longer active.
-const assertActiveWalletSender = (sender?: string) => {
+export const assertActiveWalletSender = (sender?: string) => {
   if (!sameWalletAddress(sender, getQsdmTaskActionSender())) {
     throw new Error(QSDM_ACTIVE_WALLET_CHANGED_MESSAGE);
   }
@@ -125,7 +125,7 @@ const enqueueWalletTransfer = <T>(operation: () => Promise<T>): Promise<T> => {
   return pending;
 };
 
-const assertWalletSignerConfigured = () => {
+export const assertWalletSignerConfigured = () => {
   if (getQsdmTaskActionSignerMode() !== 'cli') {
     throw new Error('QSDM_TASK_ACTION_SIGNER=cli is required to send CELL');
   }
@@ -340,13 +340,17 @@ const submitQsdmWalletTransfer = async ({
   throw new Error('The CELL transfer was not submitted');
 };
 
+/** Runs a wallet send after the ones before it; no wallet switch until it ends. */
+export const runInWalletTransferQueue = <T>(
+  operation: () => Promise<T>
+): Promise<T> => {
+  walletTransfersInProgress += 1;
+  return enqueueWalletTransfer(operation).finally(() => {
+    walletTransfersInProgress -= 1;
+  });
+};
+
 export const submitQsdmWalletTransferIntent = (
   params: QsdmWalletTransferParams
-): Promise<QsdmSubmitSignedTransactionResponse> => {
-  walletTransfersInProgress += 1;
-  return enqueueWalletTransfer(() => submitQsdmWalletTransfer(params)).finally(
-    () => {
-      walletTransfersInProgress -= 1;
-    }
-  );
-};
+): Promise<QsdmSubmitSignedTransactionResponse> =>
+  runInWalletTransferQueue(() => submitQsdmWalletTransfer(params));

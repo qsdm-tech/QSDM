@@ -9,6 +9,8 @@
     "qsdm_getBalance",
     "qsdm_signMessage",
     "qsdm_sendTransaction",
+    "qsdm_sendTokenTransaction",
+    "qsdm_tokenTransactionStatus",
     "qsdm_disconnect",
     "qsdm_openOnboarding",
   ]);

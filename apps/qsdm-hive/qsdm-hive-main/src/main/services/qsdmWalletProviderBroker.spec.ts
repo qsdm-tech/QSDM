@@ -1,6 +1,7 @@
 /**
  * @jest-environment node
  */
+// cspell:ignore Bannerfall
 
 import { dialog } from 'electron';
 import fs from 'fs';
@@ -10,6 +11,7 @@ import path from 'path';
 
 import { getQsdmCellAccount } from 'main/controllers/qsdm/getQsdmCellAccount';
 
+import { QsdmTokenActionError } from './qsdmTokenAction';
 import {
   getQsdmWalletProviderPermissions,
   handleWalletProviderRequest,
@@ -26,6 +28,8 @@ const mockGetQsdmTaskActionSender = jest.fn();
 const mockSignQsdmTextMessage = jest.fn();
 const mockSubmitQsdmWalletTransferIntent = jest.fn();
 const mockGetHiveVersionPolicyStatus = jest.fn();
+const mockFetchQsdmToken = jest.fn();
+const mockSubmitQsdmTokenTransaction = jest.fn();
 
 jest.mock('main/node/helpers/getAppDataPath', () => ({
   getAppDataPath: () => mockGetAppDataPath(),
@@ -47,6 +51,12 @@ jest.mock('main/services/hiveVersionPolicy', () => ({
 jest.mock('main/services/qsdmWalletTransfer', () => ({
   submitQsdmWalletTransferIntent: (payload: unknown) =>
     mockSubmitQsdmWalletTransferIntent(payload),
+}));
+
+jest.mock('main/services/qsdmTokenTransaction', () => ({
+  fetchQsdmToken: (id: string) => mockFetchQsdmToken(id),
+  submitQsdmTokenTransaction: (payload: unknown) =>
+    mockSubmitQsdmTokenTransaction(payload),
 }));
 
 jest.mock('main/controllers/qsdm/getQsdmCellAccount', () => ({
@@ -501,6 +511,226 @@ describe('qsdmWalletProviderBroker', () => {
       stopQsdmWalletProviderBroker();
       warn.mockRestore();
     }
+  });
+});
+
+describe('token transactions', () => {
+  const site = 'https://blackbeard.finance';
+  const tokenId = 'c'.repeat(64);
+  const txId = `qsdm20-${'d'.repeat(64)}`;
+  const payload = {
+    action: 'create',
+    symbol: 'BANNER',
+    name: 'Bannerfall',
+    decimals: 8,
+    max_supply: '100000000000000000',
+    initial_supply: '1000000000000000',
+    mint: 'issuer',
+  };
+  type Answer = {
+    request_id: string;
+    state: string;
+    tx_id?: string;
+    token?: string;
+    error?: string;
+  };
+  const ask = (method: string, params?: unknown, origin = site) =>
+    handleWalletProviderRequest(
+      { ...request(method, params), origin },
+      options
+    ) as Promise<Answer>;
+  const settled = async (answer: Answer): Promise<Answer> =>
+    answer.state === 'waiting' || answer.state === 'sending'
+      ? settled(await ask('qsdm_tokenTransactionStatus', answer))
+      : answer;
+  const dialogs = dialog.showMessageBox as jest.Mock;
+  let folder = '';
+  let warnings: jest.SpyInstance;
+
+  beforeEach(async () => {
+    folder = fs.mkdtempSync(path.join(os.tmpdir(), 'qsdm-token-request-'));
+    mockGetAppDataPath.mockReturnValue(folder);
+    mockGetQsdmTaskActionSignerStatus.mockReturnValue({ ready: true, sender });
+    mockGetQsdmTaskActionSender.mockReturnValue(sender);
+    mockGetHiveVersionPolicyStatus.mockReset().mockResolvedValue(currentPolicy);
+    mockFetchQsdmToken.mockReset();
+    mockSubmitQsdmTokenTransaction.mockReset().mockResolvedValue({
+      state: 'sent',
+      tx_id: txId,
+      token: tokenId,
+      sender,
+    });
+    warnings = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    dialogs.mockReset().mockResolvedValue({ response: 0 });
+    await ask('qsdm_requestAccounts');
+    dialogs.mockClear();
+  });
+
+  afterEach(() => {
+    warnings.mockRestore();
+    fs.rmSync(folder, { recursive: true, force: true });
+  });
+
+  it('creates a token after one approval in Hive', async () => {
+    const started = await ask('qsdm_sendTokenTransaction', { payload });
+    expect(started.state).toBe('waiting');
+    await expect(settled(started)).resolves.toEqual({
+      request_id: started.request_id,
+      action: 'create',
+      state: 'sent',
+      tx_id: txId,
+      token: tokenId,
+      sender,
+    });
+    expect(dialogs).toHaveBeenCalledTimes(1);
+    const shown = dialogs.mock.calls[0].slice(-1)[0];
+    expect(shown.buttons).toEqual(['Create token', 'Reject']);
+    expect(shown.defaultId).toBe(1);
+    expect(shown.detail).toContain('Name: Bannerfall');
+    expect(shown.detail).toContain(`Wallet: ${sender}`);
+    expect(mockSubmitQsdmTokenTransaction).toHaveBeenCalledWith({
+      action: payload,
+      expectedSender: sender,
+    });
+    expect(mockFetchQsdmToken).not.toHaveBeenCalled();
+  });
+
+  it('answers at once and holds the status until the person decides', async () => {
+    let decide: (value: { response: number }) => void = () => undefined;
+    dialogs.mockReturnValue(
+      new Promise((resolve) => {
+        decide = resolve;
+      })
+    );
+    const started = await ask('qsdm_sendTokenTransaction', { payload });
+    const status = ask('qsdm_tokenTransactionStatus', started);
+    await expect(ask('qsdm_sendTokenTransaction', { payload })).rejects.toThrow(
+      'Another token request from this site is waiting'
+    );
+    expect(mockSubmitQsdmTokenTransaction).not.toHaveBeenCalled();
+    decide({ response: 0 });
+    await expect(settled(await status)).resolves.toMatchObject({
+      state: 'sent',
+    });
+  });
+
+  it('signs nothing when the person rejects it', async () => {
+    dialogs.mockResolvedValue({ response: 1 });
+    const started = await ask('qsdm_sendTokenTransaction', { payload });
+    await expect(settled(started)).resolves.toMatchObject({
+      state: 'rejected',
+      error: 'The QSDM wallet request was rejected',
+    });
+    expect(mockSubmitQsdmTokenTransaction).not.toHaveBeenCalled();
+  });
+
+  it('signs nothing for a site disconnected while the approval waited', async () => {
+    dialogs.mockImplementation(async () => {
+      revokeQsdmWalletProviderPermission(site);
+      // Connected again, so the site can still ask for the state below.
+      return { response: 0 };
+    });
+    const started = await ask('qsdm_sendTokenTransaction', { payload });
+    await new Promise((resolve) => {
+      setImmediate(resolve);
+    });
+    dialogs.mockResolvedValue({ response: 0 });
+    await ask('qsdm_requestAccounts');
+    await expect(settled(started)).resolves.toMatchObject({
+      state: 'failed',
+      error: expect.stringContaining('not connected'),
+    });
+    expect(mockSubmitQsdmTokenTransaction).not.toHaveBeenCalled();
+  });
+
+  it('names the token of a transfer from the chain', async () => {
+    mockFetchQsdmToken.mockResolvedValue({
+      id: tokenId,
+      symbol: 'BANNER',
+      name: 'Bannerfall',
+      decimals: 8,
+      issuer: sender,
+      mint: 'issuer',
+    });
+    const started = await ask('qsdm_sendTokenTransaction', {
+      payload: {
+        action: 'transfer',
+        token: tokenId,
+        to: recipient,
+        amount: '150000000',
+      },
+    });
+    await expect(settled(started)).resolves.toMatchObject({ state: 'sent' });
+    expect(mockFetchQsdmToken).toHaveBeenCalledWith(tokenId);
+    const shown = dialogs.mock.calls[0].slice(-1)[0];
+    expect(shown.message).toBe(`${site} wants to send 1.5 BANNER.`);
+    expect(shown.detail).toContain(`To: ${recipient}`);
+  });
+
+  it('refuses a malformed action, an unconnected site and the popup without a prompt', async () => {
+    await expect(
+      ask('qsdm_sendTokenTransaction', { payload: { ...payload, extra: 1 } })
+    ).rejects.toThrow('Nothing was signed');
+    await expect(ask('qsdm_sendTokenTransaction')).rejects.toThrow(
+      'not a QSDM-20 action'
+    );
+    await expect(
+      ask('qsdm_sendTokenTransaction', { payload }, 'https://example.com')
+    ).rejects.toThrow('not connected');
+    await expect(
+      ask(
+        'qsdm_sendTokenTransaction',
+        { payload },
+        'qsdm-extension://wallet-popup'
+      )
+    ).rejects.toThrow('cannot request wallet signatures');
+    expect(dialogs).not.toHaveBeenCalled();
+  });
+
+  it('stops while the signed feed says update', async () => {
+    mockGetHiveVersionPolicyStatus.mockResolvedValue({
+      ...currentPolicy,
+      compatible: false,
+      reason: 'version-mismatch',
+      requiredVersion: '9.9.9',
+    });
+    await expect(ask('qsdm_sendTokenTransaction', { payload })).rejects.toThrow(
+      'must be updated'
+    );
+    expect(dialogs).not.toHaveBeenCalled();
+  });
+
+  it('keeps a request private to the site that made it', async () => {
+    const started = await ask('qsdm_sendTokenTransaction', { payload });
+    await settled(started);
+    await ask('qsdm_requestAccounts', undefined, 'https://example.com');
+    await expect(
+      ask('qsdm_tokenTransactionStatus', started, 'https://example.com')
+    ).rejects.toThrow('does not know this token request');
+    await expect(
+      ask('qsdm_tokenTransactionStatus', { request_id: 'nope' })
+    ).rejects.toThrow('does not know this token request');
+  });
+
+  it('gives a site the reasons Hive wrote for it and nothing else', async () => {
+    mockSubmitQsdmTokenTransaction.mockRejectedValueOnce(
+      new QsdmTokenActionError('This wallet has no CELL yet.')
+    );
+    await expect(
+      settled(await ask('qsdm_sendTokenTransaction', { payload }))
+    ).resolves.toMatchObject({
+      state: 'failed',
+      error: 'This wallet has no CELL yet.',
+    });
+    mockSubmitQsdmTokenTransaction.mockRejectedValueOnce(
+      new Error('C:\\Users\\someone\\pass.txt not found')
+    );
+    await expect(
+      settled(await ask('qsdm_sendTokenTransaction', { payload }))
+    ).resolves.toMatchObject({
+      state: 'failed',
+      error: 'QSDM wallet request failed',
+    });
   });
 });
 

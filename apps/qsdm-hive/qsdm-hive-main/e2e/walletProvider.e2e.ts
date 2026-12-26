@@ -23,8 +23,8 @@ import type { ElectronApplication, Page } from '@playwright/test';
 // process, its wallet provider (the local service the browser extension
 // talks to) and the bundled qsdmcli. A local test site connects and asks Hive
 // to sign messages and to send CELL; the QSDM Account sign-in is signed and
-// checked with `qsdmcli wallet verify`; a qsdm-hive://sign-message link does
-// nothing. The test answers every approval window itself and records it.
+// checked with `qsdmcli wallet verify`; a QSDM-20 token is created after one
+// approval; a qsdm-hive://sign-message link does nothing. The test answers every approval window itself and records it.
 // Each step leaves a screenshot in the test's output folder (or in
 // QSDM_HIVE_E2E_SHOTS when it is set).
 test.describe.configure({ mode: 'serial' });
@@ -204,6 +204,69 @@ const qsdmCliPath = () =>
     process.platform === 'win32' ? 'qsdmcli.exe' : 'qsdmcli'
   );
 
+const verifySignature = (
+  signed: { public_key: string; signature: string },
+  message: Buffer
+) => {
+  const dir = fs.mkdtempSync(path.join(hive.profileDir, 'verify-'));
+  const publicKeyFile = path.join(dir, 'public-key.hex');
+  const signatureFile = path.join(dir, 'signature.hex');
+  fs.writeFileSync(publicKeyFile, signed.public_key);
+  fs.writeFileSync(signatureFile, signed.signature);
+  return spawnSync(
+    qsdmCliPath(),
+    [
+      'wallet',
+      'verify',
+      '--public-key-file',
+      publicKeyFile,
+      '--signature-file',
+      signatureFile,
+      '--message-file',
+      '-',
+    ],
+    { input: message, encoding: 'utf8', timeout: 60_000, windowsHide: true }
+  );
+};
+
+type TokenAnswer = {
+  request_id: string;
+  state: string;
+  tx_id?: string;
+  token?: string;
+  sender?: string;
+  error?: string;
+};
+
+const TOKEN_PAYLOAD = {
+  action: 'create',
+  symbol: 'TEST',
+  name: 'Test Coin',
+  decimals: 8,
+  max_supply: '100000000000000000',
+  initial_supply: '1000000000000000',
+  mint: 'issuer',
+};
+
+// Asks for a token as a website does and follows it until it is settled.
+const createToken = async () => {
+  const started = await providerRequest(site, 'qsdm_sendTokenTransaction', {
+    payload: TOKEN_PAYLOAD,
+  });
+  expect(started.error).toBeUndefined();
+  let answer = started.result as TokenAnswer;
+  for (let i = 0; i < 20; i += 1) {
+    if (answer.state !== 'waiting' && answer.state !== 'sending') break;
+    const status = await providerRequest(site, 'qsdm_tokenTransactionStatus', {
+      request_id: answer.request_id,
+      state: answer.state,
+    });
+    expect(status.error).toBeUndefined();
+    answer = status.result as TokenAnswer;
+  }
+  return answer;
+};
+
 test.beforeAll(async () => {
   api = await startMockApi();
   site = api.url;
@@ -323,6 +386,63 @@ test('website CELL send: the approval window still opens', async () => {
   ]);
 });
 
+test('website token: a rejected creation signs and sends nothing', async () => {
+  api.takesTokens = true;
+  await answerApprovals(hive.app, false);
+  const before = await mainRecords(hive.app);
+  const answer = await createToken();
+  expect(answer).toMatchObject({
+    state: 'rejected',
+    error: 'The QSDM wallet request was rejected',
+  });
+  expect(api.submittedTokens).toEqual([]);
+  const { dialogs } = await recordedSince(before);
+  expect(dialogs).toEqual([
+    {
+      title: 'Create token',
+      message: `${site} wants to create the token TEST.`,
+      detail: [
+        'Name: Test Coin',
+        'Symbol: TEST',
+        'Decimals: 8',
+        'Maximum supply: 1,000,000,000',
+        'This wallet receives now: 10,000,000',
+        'Minting: Only this wallet can mint more, up to the maximum',
+        'Network fee: 0.000001 CELL (burned)',
+        '',
+        `Wallet: ${address}`,
+        '',
+        'This wallet becomes the issuer for good. A token cannot be edited or deleted after it is created.',
+      ].join('\n'),
+    },
+  ]);
+});
+
+test('website token: one approval signs and sends exactly what was shown', async () => {
+  api.takesTokens = true;
+  await answerApprovals(hive.app, true);
+  const before = await mainRecords(hive.app);
+  const answer = await createToken();
+  expect(answer.error).toBeUndefined();
+  expect(api.submittedTokens).toHaveLength(1);
+  const [sent] = api.submittedTokens;
+  expect(sent.body).toMatchObject({ sender: address, nonce: 4, fee_dust: 100 });
+  expect(sent.body.payload).toEqual(TOKEN_PAYLOAD);
+  expect(answer).toMatchObject({
+    state: 'sent',
+    tx_id: sent.txId,
+    token: sent.token,
+    sender: address,
+  });
+  const verified = verifySignature(sent.body, sent.digest);
+  expect(verified.status, verified.stderr).toBe(0);
+  expect(verified.stdout).toContain('OK: ML-DSA-87 signature verified');
+  const { dialogs } = await recordedSince(before);
+  expect(dialogs.map((dialog) => dialog.title)).toEqual(['Create token']);
+  await shot('create-token', test.info().outputDir);
+  api.takesTokens = false;
+});
+
 test('website messages: the QSDM Account sign-in is signed after its approval', async () => {
   await answerApprovals(hive.app, true);
   const before = await mainRecords(hive.app);
@@ -356,30 +476,7 @@ test('website messages: the QSDM Account sign-in is signed after its approval', 
   expect(dialogs[1].detail).toContain(message);
 
   // The signature is over exactly the bytes of the message that was shown.
-  const dir = fs.mkdtempSync(path.join(hive.profileDir, 'verify-'));
-  const publicKeyFile = path.join(dir, 'public-key.hex');
-  const signatureFile = path.join(dir, 'signature.hex');
-  fs.writeFileSync(publicKeyFile, signed.public_key);
-  fs.writeFileSync(signatureFile, signed.signature);
-  const verified = spawnSync(
-    qsdmCliPath(),
-    [
-      'wallet',
-      'verify',
-      '--public-key-file',
-      publicKeyFile,
-      '--signature-file',
-      signatureFile,
-      '--message-file',
-      '-',
-    ],
-    {
-      input: Buffer.from(message, 'utf8'),
-      encoding: 'utf8',
-      timeout: 60_000,
-      windowsHide: true,
-    }
-  );
+  const verified = verifySignature(signed, Buffer.from(message, 'utf8'));
   expect(verified.status, verified.stderr).toBe(0);
   expect(verified.stdout).toContain('OK: ML-DSA-87 signature verified');
   await shot('account-sign-in', test.info().outputDir);
