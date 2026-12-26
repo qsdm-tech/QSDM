@@ -18,6 +18,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2026-12-26 | Hive release | QSDM Hive 1.4.32 | Recommended; Hive 1.4.30 and 1.4.31 keep working (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand). Every Hive older than 1.4.30 must update |
 | 2026-12-25 | Hive release | QSDM Hive 1.4.31 | Recommended; Hive 1.4.30 keeps working (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand). Every Hive older than 1.4.30 must update |
 | 2026-12-12 | Hive release | QSDM Hive 1.4.30 | Yes: every older Hive must update (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand) |
 | 2026-12-02 | Hive release | QSDM Hive 1.4.29 | No (Hive 1.4.21 and newer update themselves; 1.4.20 / 1.4.17 install by hand) |
@@ -69,9 +70,27 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2026-12-26: QSDM Hive 1.4.32
+
+- **What changed:** Hive 1.4.32 for Windows x64 and Linux x86-64 is the current
+  release. A website you connected, such as blackbeard.finance, can ask Hive to
+  create a [QSDM-20 token](QSDM_20.md), to mint, send or burn one, or to close its
+  minting. Hive checks every field, shows one approval with every detail, signs with
+  the active wallet and sends it. This needs the browser wallet extension 0.7.0, on
+  Windows or Linux. `qsdmcli`, the miner and the Edge programs are rebuilt; the
+  wallet host is the same file as in Hive 1.4.31.
+- **What you should do:** update when it suits you; Hive 1.4.30 and 1.4.31 keep
+  working, and every Hive older than 1.4.30 must update. To use the token buttons,
+  update the browser wallet extension to 0.7.0 too. On Windows and with the
+  Linux AppImage, open Hive and click Restart to update when it shows it. With the
+  Linux tar.gz or on a Mac, quit QSDM Hive first, then install 1.4.32 by hand. Hive
+  1.4.20 (Windows) and 1.4.17 (Linux) cannot update themselves: install 1.4.32 by
+  hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
 ## 2026-12-25: QSDM Hive 1.4.31
 
-- **What changed:** Hive 1.4.31 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.31 for Windows x64 and Linux x86-64 became the current
   release. It packages Edge Control and Edge Agent 1.3.8: a Relay needs two
   different credentials, one for its workers and one for Mother Hive
   ([Edge pool](EDGE_POOL.md)). Hive and `qsdmcli` refuse a wallet file that asks for
