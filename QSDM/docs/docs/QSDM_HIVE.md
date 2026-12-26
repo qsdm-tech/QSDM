@@ -6,8 +6,13 @@ GPU, or RAM participation. Agent, Relay, and Edge Control programs run in the
 background or help with local setup. They are not alternative QSDM clients and
 do not hold a user wallet.
 
-## Current version: Hive 1.4.31
+## Current version: Hive 1.4.32
 
+- New in Hive 1.4.32: a website you connected, such as blackbeard.finance, can ask Hive
+  to create a [QSDM-20 token](QSDM_20.md), or to mint, send or burn one. You approve once,
+  in Hive, and Hive signs and sends it. It needs the browser wallet extension 0.7.0,
+  on Windows or Linux. Hive 1.4.30 and 1.4.31 keep working; every Hive older than
+  1.4.30 must update.
 - New in Hive 1.4.31: Edge Control and Edge Agent 1.3.8 (a Relay needs two different
   credentials, see [Edge pool](EDGE_POOL.md)), a wallet file that asks for more than
   10,000,000 password rounds is refused, and newer libraries. Hive 1.4.30 keeps
@@ -32,8 +37,8 @@ do not hold a user wallet.
   comes back under Recovered wallets).
 - New in Hive 1.4.24: one-click pool mining with PULSE, the **QSDM Pool Miner** task
   ([PULSE](PULSE.md), [qsdm.tech/pool](https://qsdm.tech/pool)).
-- Hive 1.4.31 is the current release for Windows x64 and Linux x86-64
-  (published 25 December 2026). It is published on the hive-v2 release
+- Hive 1.4.32 is the current release for Windows x64 and Linux x86-64
+  (published 26 December 2026). It is published on the hive-v2 release
   channel,
   `https://qsdm.tech/downloads/hive-v2/`, and its release records are signed
   with QSDM's v2 release key. The earlier release key was rotated in October
@@ -44,14 +49,14 @@ do not hold a user wallet.
   It is signed with QSDM's Apple Developer ID and notarized by Apple. On a Mac,
   Hive is the wallet and runs tasks; it does not mine. See [macOS](#macos).
 - Because of the key rotation, Hive 1.4.20 (Windows) and 1.4.17 (Linux) cannot
-  update themselves to 1.4.31. Install 1.4.31 once by hand from the
+  update themselves to 1.4.32. Install 1.4.32 once by hand from the
   [download page](https://qsdm.tech/download.html); your wallet and settings
   are kept. Check the file first as described in
   [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
 - Edge Control ships with Hive.
 - Since 1.4.22, Hive adds [Proof-of-Entanglement](PROOF_OF_ENTANGLEMENT.md)
   parents to every transfer, which the network requires since block 816,600.
-  Hive 1.4.20 stopped after 19 December 2026: install 1.4.31 by hand.
+  Hive 1.4.20 stopped after 19 December 2026: install 1.4.32 by hand.
 - Hive signs mining proofs automatically with your wallet (the miner
   operator signature). The wallet must be unlocked in Hive to mine; a locked
   wallet shows "Unlock your QSDM wallet in Hive to mine."
@@ -293,7 +298,7 @@ Hive uses local services for the desktop app and node monitor. Public reachabili
 
 - [Download QSDM Hive](https://qsdm.tech/download.html)
 - [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md)
-- [Mining today (Hive 1.4.31)](MINING_TODAY.md)
+- [Mining today (Hive 1.4.32)](MINING_TODAY.md)
 - [CELL tokenomics](CELL_TOKENOMICS.md)
 - [Sky Fang official website](https://skyfang.xyz/)
 - [Sky Fang integration notes](https://skyfang.xyz/docs)
