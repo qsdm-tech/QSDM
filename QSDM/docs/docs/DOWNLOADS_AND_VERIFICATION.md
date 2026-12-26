@@ -12,8 +12,8 @@ All downloads are linked from **[qsdm.tech/download.html](https://qsdm.tech/down
 | QSDM Hive | 1.4.32 | Windows x64 | `qsdm-hive-1.4.32-win-x64.exe` | 130.3 MB | `d62194f51326c5fc7df06ef9d2ece572303a299287192f1f57b1f0b9f956ed12` |
 | QSDM Hive | 1.4.32 | Linux x86-64 | `qsdm-hive-1.4.32-linux-x86_64.AppImage` | 164.1 MB | `2748cbf0c083f017936d0d438d3990b81389d722b1b4308f976eaf94b5f239bd` |
 | QSDM Hive | 1.4.32 | Linux x86-64 | `qsdm-hive-1.4.32-linux-x64.tar.gz` | 155.3 MB | `135998f838043007da7ca46f7bcbfb7b31cb4da6e2966a3e5478d95b7f767d64` |
-| QSDM Hive | 1.4.31 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.31-mac-universal.dmg` | 248.0 MB | `452d34efe85ccf180a61b217218a30dda2db78d9b53b5d3757657d5624927c87` |
-| QSDM Hive | 1.4.31 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.31-mac-universal.zip` | 247.5 MB | `e87eebdc9c8281779e61c3269b8388a9fe4c9b17efdb783a859f7f04d3a32fb0` |
+| QSDM Hive | 1.4.32 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.32-mac-universal.dmg` | 248.0 MB | `cb6e1dc20a6befff9b7e7552ccda3bcaac373e234f5a029f8d557394f0a24594` |
+| QSDM Hive | 1.4.32 | macOS 12+ (Apple silicon and Intel) | `qsdm-hive-1.4.32-mac-universal.zip` | 247.5 MB | `a36191edde3f68e42b0aa4868b59c59693433fd2225688c6e174acd52d85cc56` |
 
 Hive 1.4.32 (published 26 December 2026) is served from the release channel
 `https://qsdm.tech/downloads/hive-v2/`, together with checksum files
@@ -21,8 +21,8 @@ Hive 1.4.32 (published 26 December 2026) is served from the release channel
 release manifests (`qsdm-hive-release-windows-v2.json`,
 `qsdm-hive-release-linux-v2.json`).
 
-Hive 1.4.31 for macOS (published 25 December 2026) is the GitHub release
-[`hive-macos-v1.4.31`](https://github.com/qsdm-tech/QSDM/releases/tag/hive-macos-v1.4.31),
+Hive 1.4.32 for macOS (published 26 December 2026) is the GitHub release
+[`hive-macos-v1.4.32`](https://github.com/qsdm-tech/QSDM/releases/tag/hive-macos-v1.4.32),
 with the checksum file `SHA256SUMS-mac.txt`. It is signed with QSDM's Apple
 Developer ID (team `2YUCLJRGYL`) and notarized by Apple. It has no QSDM-native
 release manifest: macOS checks the Apple signature and the notarization when
@@ -74,7 +74,7 @@ sha256sum -c --ignore-missing qsdm-hive-1.4.32-linux-SHA256SUMS.txt
 **macOS (Terminal):**
 
 ```bash
-shasum -a 256 qsdm-hive-1.4.31-mac-universal.dmg
+shasum -a 256 qsdm-hive-1.4.32-mac-universal.dmg
 ```
 
 ## What Hive checks for you
