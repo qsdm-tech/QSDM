@@ -47,8 +47,12 @@ const TaskCatalogReservedManager = "13d786706accfbe77c5ddf6fc6757e1cca07bd01aff0
 // Not height-gated: on 2026-10-14 every manifest for these IDs on the public
 // network was registered by TaskCatalogReservedManager, and qsdm-system-miner /
 // qsdm-mother-hive had none, so no committed catalog action is refused on replay.
+// The same holds for qsdm-system-pool-miner, added on 2026-12-28: it has no
+// manifest, and since the rc1113 rules height nobody can register an ID that has
+// a participant.
 var reservedTaskCatalogIDs = map[string]struct{}{
 	"qsdm-system-miner":        {},
+	"qsdm-system-pool-miner":   {},
 	"qsdm-mother-hive":         {},
 	"qsdm-edge-worker":         {},
 	"qsdm-edge-worker-gpu":     {},

@@ -31,10 +31,6 @@ var ErrTaskManagerFull = errors.New("chain: this wallet already manages the most
 // TaskCatalogReservedManager has no limit.
 const TaskCatalogMaxPerManager = 20
 
-// builtinTaskWithoutManifest is the one task QSDM Hive ships that is neither a
-// reserved catalog ID nor a resource task.
-const builtinTaskWithoutManifest = "qsdm-system-pool-miner"
-
 // TaskAdmissionView is what admission reads from the task store. Its methods
 // run inside mempool.Add, so they must not call the pool or the producer.
 type TaskAdmissionView interface {
@@ -60,7 +56,7 @@ func (bp *BlockProducer) SetTaskAdmissionView(v TaskAdmissionView) {
 }
 
 func isBuiltinTask(taskID string) bool {
-	return IsReservedTaskCatalogID(taskID) || IsSystemResourceTask(taskID) || taskID == builtinTaskWithoutManifest
+	return IsReservedTaskCatalogID(taskID) || IsSystemResourceTask(taskID)
 }
 
 // checkTaskHeldAdmission applies the two rules of this file to one action.
