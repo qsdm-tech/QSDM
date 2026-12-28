@@ -116,7 +116,9 @@ func (eg *EvidenceGossipIngress) HandlePeerMessage(peerID string, payload []byte
 		}
 		return err
 	}
-	if eg.rep != nil {
+	// A fork witness proves nothing and costs its author nothing, so it earns
+	// no reputation either.
+	if eg.rep != nil && ev.Type != chain.EvidenceForkWitness {
 		eg.rep.RecordEvent(peerID, EventValidBlock, 0)
 	}
 	return nil
