@@ -290,24 +290,6 @@ func (v *Verifier) VerifyAttestation(p mining.Proof, now time.Time) error {
 			-age, v.AllowedFutureSkew, mining.ErrAttestationStale)
 	}
 
-	// Step 6c: replay check against the nonce store. Only
-	// consulted if the caller wired one in. The check and the
-	// claim are one atomic TryRecord, so concurrent submissions
-	// sharing a nonce cannot all observe it as unseen.
-	//
-	// Claim AFTER the preceding checks pass so a half-failing
-	// proof can still be replayed once the attacker fixes the
-	// other defects — but that only helps if their fix keeps
-	// the HMAC valid, which requires the operator key.
-	if v.NonceStore != nil {
-		var nonceBuf [32]byte
-		copy(nonceBuf[:], bundleNonce)
-		if !v.NonceStore.TryRecord(bundle.NodeID, nonceBuf, now) {
-			return fmt.Errorf("hmac: nonce already used by node %q: %w",
-				bundle.NodeID, mining.ErrAttestationNonceMismatch)
-		}
-	}
-
 	// Step 7: deny-list.
 	if v.DenyList != nil && v.DenyList.Denied(bundle.GPUName) {
 		return fmt.Errorf("hmac: gpu_name %q on deny-list: %w",
@@ -340,6 +322,24 @@ func (v *Verifier) VerifyAttestation(p mining.Proof, now time.Time) error {
 	if err := archcheck.ValidateBundleArchConsistencyHMAC(arch, bundle.GPUName); err != nil {
 		return fmt.Errorf("hmac: %w: %w",
 			err, mining.ErrAttestationSignatureInvalid)
+	}
+
+	// Step 6c (runs last): replay check against the nonce store. Only
+	// consulted if the caller wired one in. The check and the
+	// claim are one atomic TryRecord, so concurrent submissions
+	// sharing a nonce cannot all observe it as unseen.
+	//
+	// It comes after every other check: a proof refused by any of them
+	// must not claim the nonce, or an altered copy would block the
+	// honest one (gpu_arch is outside the HMAC; only the operator
+	// signature covers it).
+	if v.NonceStore != nil {
+		var nonceBuf [32]byte
+		copy(nonceBuf[:], bundleNonce)
+		if !v.NonceStore.TryRecord(bundle.NodeID, nonceBuf, now) {
+			return fmt.Errorf("hmac: nonce already used by node %q: %w",
+				bundle.NodeID, mining.ErrAttestationNonceMismatch)
+		}
 	}
 
 	// Step 10 (NON-CONSENSUS): emit accepted claim into the
