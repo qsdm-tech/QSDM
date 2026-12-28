@@ -3,7 +3,6 @@ package networking
 import (
 	"encoding/json"
 	"fmt"
-	"sort"
 	"sync"
 	"time"
 
@@ -13,16 +12,11 @@ import (
 // EvidenceGossipIngress validates inbound consensus evidence gossip: JSON decode,
 // deduplication, optional per-peer rate limits, and submission to EvidenceManager.
 type EvidenceGossipIngress struct {
-	em *chain.EvidenceManager
+	em  *chain.EvidenceManager
 	rep *ReputationTracker
 
-	mu          sync.Mutex
-	seenIDs     map[string]time.Time
-	maxSeen     int
-	seenTTL     time.Duration
-	window      time.Duration
-	maxPerPeer  int
-	peerBuckets map[string][]time.Time
+	mu   sync.Mutex
+	gate *ingressGate // guarded by mu
 }
 
 // EvidenceGossipConfig limits memory and spam from evidence gossip.
@@ -58,14 +52,9 @@ func NewEvidenceGossipIngress(em *chain.EvidenceManager, rep *ReputationTracker,
 		cfg.MaxPerWindow = 64
 	}
 	return &EvidenceGossipIngress{
-		em:          em,
-		rep:         rep,
-		seenIDs:     make(map[string]time.Time),
-		maxSeen:     cfg.MaxSeenEntries,
-		seenTTL:     cfg.SeenEntryTTL,
-		window:      cfg.RateWindow,
-		maxPerPeer:  cfg.MaxPerWindow,
-		peerBuckets: make(map[string][]time.Time),
+		em:   em,
+		rep:  rep,
+		gate: newIngressGate(cfg.MaxSeenEntries, cfg.SeenEntryTTL, cfg.RateWindow, cfg.MaxPerWindow),
 	}
 }
 
@@ -86,34 +75,37 @@ func (eg *EvidenceGossipIngress) HandlePeerMessage(peerID string, payload []byte
 		return fmt.Errorf("evidence gossip decode: %w", err)
 	}
 
+	// The cheap checks come first, so a copy of evidence this node has, or a
+	// message over the author's quota, never costs a signature check. The ID
+	// names the offence and is safe to compute on an unproven message.
+	id := chain.StableEvidenceID(ev)
+	now := time.Now()
+
+	eg.mu.Lock()
+	dup := eg.gate.handled(id, now)
+	allowed := dup || eg.gate.allow(peerID, now)
+	eg.mu.Unlock()
+	if dup {
+		return fmt.Errorf("duplicate evidence gossip: %s", id)
+	}
+	if !allowed {
+		if eg.rep != nil {
+			eg.rep.RecordEvent(peerID, EventProtocolViolation, 0)
+		}
+		return fmt.Errorf("evidence gossip rate limited for peer %s", peerID)
+	}
+
 	// This message came from a stranger, so it has to prove itself before it
-	// can cost anyone their bond. Checked before dedupe so an unprovable
-	// accusation never occupies a seenIDs slot.
+	// can cost anyone their bond. It is remembered only after that, so an
+	// unprovable accusation can never take the place of the genuine one.
 	if err := chain.ValidateUntrustedEvidence(ev); err != nil {
 		if eg.rep != nil {
 			eg.rep.RecordEvent(peerID, EventProtocolViolation, 0)
 		}
 		return fmt.Errorf("evidence gossip refused from peer %s: %w", peerID, err)
 	}
-
-	id := chain.StableEvidenceID(ev)
-	now := time.Now()
-
 	eg.mu.Lock()
-	eg.pruneSeenLocked(now)
-	if _, dup := eg.seenIDs[id]; dup {
-		eg.mu.Unlock()
-		return fmt.Errorf("duplicate evidence gossip: %s", id)
-	}
-	if !eg.allowPeerLocked(peerID, now) {
-		eg.mu.Unlock()
-		if eg.rep != nil {
-			eg.rep.RecordEvent(peerID, EventProtocolViolation, 0)
-		}
-		return fmt.Errorf("evidence gossip rate limited for peer %s", peerID)
-	}
-	eg.seenIDs[id] = now
-	eg.evictSeenIfNeededLocked()
+	eg.gate.mark(id, now)
 	eg.mu.Unlock()
 
 	_, err := eg.em.Process(ev)
@@ -128,66 +120,4 @@ func (eg *EvidenceGossipIngress) HandlePeerMessage(peerID string, payload []byte
 		eg.rep.RecordEvent(peerID, EventValidBlock, 0)
 	}
 	return nil
-}
-
-func (eg *EvidenceGossipIngress) pruneSeenLocked(now time.Time) {
-	if eg.seenTTL <= 0 {
-		return
-	}
-	for k, ts := range eg.seenIDs {
-		if now.Sub(ts) > eg.seenTTL {
-			delete(eg.seenIDs, k)
-		}
-	}
-	for peer, times := range eg.peerBuckets {
-		var kept []time.Time
-		for _, ts := range times {
-			if now.Sub(ts) <= eg.window {
-				kept = append(kept, ts)
-			}
-		}
-		if len(kept) == 0 {
-			delete(eg.peerBuckets, peer)
-		} else {
-			eg.peerBuckets[peer] = kept
-		}
-	}
-}
-
-func (eg *EvidenceGossipIngress) allowPeerLocked(peerID string, now time.Time) bool {
-	times := eg.peerBuckets[peerID]
-	var fresh []time.Time
-	for _, ts := range times {
-		if now.Sub(ts) <= eg.window {
-			fresh = append(fresh, ts)
-		}
-	}
-	if len(fresh) >= eg.maxPerPeer {
-		return false
-	}
-	fresh = append(fresh, now)
-	eg.peerBuckets[peerID] = fresh
-	return true
-}
-
-func (eg *EvidenceGossipIngress) evictSeenIfNeededLocked() {
-	if len(eg.seenIDs) <= eg.maxSeen {
-		return
-	}
-	type kv struct {
-		id string
-		ts time.Time
-	}
-	list := make([]kv, 0, len(eg.seenIDs))
-	for id, ts := range eg.seenIDs {
-		list = append(list, kv{id, ts})
-	}
-	sort.Slice(list, func(i, j int) bool { return list[i].ts.Before(list[j].ts) })
-	cut := len(list) / 10
-	if cut < 1 {
-		cut = 1
-	}
-	for i := 0; i < cut && i < len(list); i++ {
-		delete(eg.seenIDs, list[i].id)
-	}
 }

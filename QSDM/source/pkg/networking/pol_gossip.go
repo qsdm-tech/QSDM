@@ -42,15 +42,10 @@ func DefaultPolGossipConfig() PolGossipConfig {
 
 // PolGossipIngress validates inbound POL / round-certificate gossip (decode, dedupe, rate limits).
 type PolGossipIngress struct {
-	follower    *chain.PolFollower
-	rep         *ReputationTracker
-	mu          sync.Mutex
-	seenIDs     map[string]time.Time
-	maxSeen     int
-	seenTTL     time.Duration
-	window      time.Duration
-	maxPerPeer  int
-	peerBuckets map[string][]time.Time
+	follower *chain.PolFollower
+	mu       sync.Mutex
+	rep      *ReputationTracker
+	gate     *ingressGate // guarded by mu
 }
 
 // NewPolGossipIngress builds a POL gossip handler. follower may be nil (receive-only validate + dedupe).
@@ -68,13 +63,8 @@ func NewPolGossipIngress(cfg PolGossipConfig, follower *chain.PolFollower) *PolG
 		cfg.MaxPerWindow = 128
 	}
 	return &PolGossipIngress{
-		follower:    follower,
-		seenIDs:     make(map[string]time.Time),
-		maxSeen:     cfg.MaxSeenEntries,
-		seenTTL:     cfg.SeenEntryTTL,
-		window:      cfg.RateWindow,
-		maxPerPeer:  cfg.MaxPerWindow,
-		peerBuckets: make(map[string][]time.Time),
+		follower: follower,
+		gate:     newIngressGate(cfg.MaxSeenEntries, cfg.SeenEntryTTL, cfg.RateWindow, cfg.MaxPerWindow),
 	}
 }
 
@@ -93,7 +83,13 @@ func (p *PolGossipIngress) SetReputationTracker(rt *ReputationTracker) {
 	p.rep = rt
 }
 
-// HandlePeerMessage decodes a POL gossip envelope, enforces dedupe and rate limits.
+// HandlePeerMessage enforces dedupe and rate limits, then decodes and verifies
+// a POL gossip envelope.
+//
+// The cheap checks come first: a copy of a message that was accepted, and any
+// message over the author's quota, is refused before a signature is verified.
+// A message is remembered only after it was accepted, so one this node could
+// not use yet is not lost when it comes again.
 //
 // Unlike TxGossipIngress.TryConsumeGossip, refusing before the decode is
 // correct here: this ingress is reached only from PolP2PRelay's own read loop
@@ -106,6 +102,20 @@ func (p *PolGossipIngress) HandlePeerMessage(peerID string, payload []byte) erro
 	p.mu.Unlock()
 	if rep != nil && rep.IsBanned(peerID) {
 		return fmt.Errorf("pol gossip refused: peer %s is banned", peerID)
+	}
+
+	sum := sha256.Sum256(payload)
+	id := hex.EncodeToString(sum[:])
+	now := time.Now()
+	p.mu.Lock()
+	dup := p.gate.handled(id, now)
+	allowed := dup || p.gate.allow(peerID, now)
+	p.mu.Unlock()
+	if dup {
+		return fmt.Errorf("duplicate pol gossip")
+	}
+	if !allowed {
+		return fmt.Errorf("pol gossip rate limited for peer %s", peerID)
 	}
 
 	var wire polGossipWire
@@ -124,13 +134,13 @@ func (p *PolGossipIngress) HandlePeerMessage(peerID string, payload []byte) erro
 		if pl.Height == 0 || pl.LockedBlockHash == "" {
 			return fmt.Errorf("pol gossip prevote_lock invalid fields")
 		}
-		if err := chain.VerifyPrevoteLockProof(pl); err != nil {
-			return fmt.Errorf("pol gossip prevote_lock authentication: %w", err)
-		}
+		// The follower verifies the signature itself: once is enough.
 		if p.follower != nil {
 			if err := p.follower.IngestPrevoteLockProof(pl); err != nil {
 				return err
 			}
+		} else if err := chain.VerifyPrevoteLockProof(pl); err != nil {
+			return fmt.Errorf("pol gossip prevote_lock authentication: %w", err)
 		}
 	case polKindRoundCertificate:
 		var cert chain.RoundCertificate
@@ -140,95 +150,20 @@ func (p *PolGossipIngress) HandlePeerMessage(peerID string, payload []byte) erro
 		if cert.Height == 0 || cert.CommitDigest == "" {
 			return fmt.Errorf("pol gossip round_certificate invalid fields")
 		}
-		if err := chain.VerifyRoundCertificate(&cert); err != nil {
-			return fmt.Errorf("pol gossip round_certificate authentication: %w", err)
-		}
+		// The follower verifies the signature itself: once is enough.
 		if p.follower != nil {
 			if err := p.follower.IngestRoundCertificate(&cert); err != nil {
 				return err
 			}
+		} else if err := chain.VerifyRoundCertificate(&cert); err != nil {
+			return fmt.Errorf("pol gossip round_certificate authentication: %w", err)
 		}
 	default:
 		return fmt.Errorf("pol gossip unknown kind %q", wire.Kind)
 	}
 
-	sum := sha256.Sum256(payload)
-	id := wire.Kind + ":" + hex.EncodeToString(sum[:])
-	now := time.Now()
-
 	p.mu.Lock()
-	p.pruneSeenLocked(now)
-	if _, dup := p.seenIDs[id]; dup {
-		p.mu.Unlock()
-		return fmt.Errorf("duplicate pol gossip")
-	}
-	if !p.allowPeerLocked(peerID, now) {
-		p.mu.Unlock()
-		return fmt.Errorf("pol gossip rate limited for peer %s", peerID)
-	}
-	p.seenIDs[id] = now
-	p.evictSeenIfNeededLocked()
+	p.gate.mark(id, now)
 	p.mu.Unlock()
 	return nil
-}
-
-func (p *PolGossipIngress) pruneSeenLocked(now time.Time) {
-	cutoff := now.Add(-p.seenTTL)
-	for id, t := range p.seenIDs {
-		if t.Before(cutoff) {
-			delete(p.seenIDs, id)
-		}
-	}
-	winStart := now.Add(-p.window)
-	for peer, times := range p.peerBuckets {
-		kept := times[:0]
-		for _, ts := range times {
-			if !ts.Before(winStart) {
-				kept = append(kept, ts)
-			}
-		}
-		if len(kept) == 0 {
-			delete(p.peerBuckets, peer)
-		} else {
-			p.peerBuckets[peer] = kept
-		}
-	}
-}
-
-func (p *PolGossipIngress) allowPeerLocked(peerID string, now time.Time) bool {
-	if p.maxPerPeer <= 0 {
-		return true
-	}
-	winStart := now.Add(-p.window)
-	bucket := p.peerBuckets[peerID]
-	n := 0
-	for _, ts := range bucket {
-		if !ts.Before(winStart) {
-			n++
-		}
-	}
-	if n >= p.maxPerPeer {
-		return false
-	}
-	p.peerBuckets[peerID] = append(bucket, now)
-	return true
-}
-
-func (p *PolGossipIngress) evictSeenIfNeededLocked() {
-	for len(p.seenIDs) > p.maxSeen {
-		var oldestID string
-		var oldest time.Time
-		first := true
-		for id, t := range p.seenIDs {
-			if first || t.Before(oldest) {
-				first = false
-				oldest = t
-				oldestID = id
-			}
-		}
-		if oldestID == "" {
-			return
-		}
-		delete(p.seenIDs, oldestID)
-	}
 }
