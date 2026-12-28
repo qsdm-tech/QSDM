@@ -1049,6 +1049,13 @@ func (a governanceProviderAdapter) SnapshotGovernanceParams() api.GovernancePara
 // polFollower + liveBFT, both built later in the same boot
 // path).
 func ReinstallAdmissionGate(pool *mempool.Mempool, prev func(*mempool.Tx) error) {
+	ReinstallAdmissionGateBehind(pool, nil, prev)
+}
+
+// ReinstallAdmissionGateBehind is ReinstallAdmissionGate with a check in front
+// of the whole stack. first sees every transaction, also the families whose
+// own layer below answers without calling the next one; nil is no check.
+func ReinstallAdmissionGateBehind(pool *mempool.Mempool, first, prev func(*mempool.Tx) error) {
 	if pool == nil {
 		return
 	}
@@ -1066,14 +1073,23 @@ func ReinstallAdmissionGate(pool *mempool.Mempool, prev func(*mempool.Tx) error)
 	if v, ok := qsdm20AdmissionHeights.Load(pool); ok {
 		qsdm20Height, _ = v.(func() (uint64, bool))
 	}
-	pool.SetAdmissionChecker(
-		chainparams.AdmissionChecker(
-			slashing.AdmissionChecker(
-				enrollment.AdmissionChecker(
-					chain.StreamAdmissionChecker(
-						chain.PulseAdmissionChecker(
-							chain.RecoveryCapsuleAdmissionChecker(
-								chain.QSDM20AdmissionChecker(qsdm20Height, prev))))))))
+	stack := chainparams.AdmissionChecker(
+		slashing.AdmissionChecker(
+			enrollment.AdmissionChecker(
+				chain.StreamAdmissionChecker(
+					chain.PulseAdmissionChecker(
+						chain.RecoveryCapsuleAdmissionChecker(
+							chain.QSDM20AdmissionChecker(qsdm20Height, prev)))))))
+	if first == nil {
+		pool.SetAdmissionChecker(stack)
+		return
+	}
+	pool.SetAdmissionChecker(func(tx *mempool.Tx) error {
+		if err := first(tx); err != nil {
+			return err
+		}
+		return stack(tx)
+	})
 }
 
 // qsdm20AdmissionHeights maps each pool Wire configured to the next-block

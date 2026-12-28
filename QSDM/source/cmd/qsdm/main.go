@@ -2071,10 +2071,17 @@ func main() {
 	// not). It only intercepts qsdm/wallet-transfer/v1, so heartbeat, mining
 	// reward and every other transaction family pass through unchanged, and
 	// it rejects nothing below the PoE activation height.
+	adminProducer.SetTaskAdmissionView(v2Wired.TaskState)
 	if localBlockProduction {
+		// A producer that pays legacy mining rewards refuses, in front of
+		// everything else, a family its own audit would freeze on.
+		var familyAdmit func(*mempool.Tx) error
+		if hl1Boot.Canary() {
+			familyAdmit = hl1FamilyAdmission(hl1Boot.Families, adminProducer.TipHeight)
+		}
 		// A configured local producer owns extension decisions. The current
 		// one-validator set cannot satisfy the peer-driven BFT predicate.
-		v2wiring.ReinstallAdmissionGate(adminPool, adminProducer.WalletTransferPoEAdmission(adminProducer.EdgeRelayOnlyAdmission(nil)))
+		v2wiring.ReinstallAdmissionGateBehind(adminPool, familyAdmit, adminProducer.WalletTransferPoEAdmission(adminProducer.EdgeRelayOnlyAdmission(nil)))
 		logger.Info("Local block producer admission gate ignores peer-driven BFT/POL predicates",
 			"role", productionRole,
 			"reason", "configured producer owns block extension")
