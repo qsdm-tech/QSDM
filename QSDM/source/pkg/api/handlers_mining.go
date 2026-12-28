@@ -712,9 +712,11 @@ func (h *Handlers) MiningBlocksHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		from = v
 	} else {
-		// No explicit from → derive from limit + to.
-		// Underflow-safe: an int64 swing past 0 wraps and would
-		// blow the page size; we clamp to 0 instead.
+		// No explicit from → derive from limit + to. to is clamped to
+		// the tip first, so to + 1 cannot wrap.
+		if to > tip {
+			to = tip
+		}
 		if to+1 > limit {
 			from = to + 1 - limit
 		} else {
@@ -725,7 +727,14 @@ func (h *Handlers) MiningBlocksHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "from must be <= to", http.StatusBadRequest)
 		return
 	}
-	if to-from+1 > MiningBlocksMaxLimit {
+	// Nothing above the tip exists. from <= to holds here, so a from above the
+	// tip leaves an empty range and to - from below cannot wrap. The page cap
+	// must not be written as to-from+1 > cap: that sum is 0 for the full uint64
+	// range, which let one request read every header.
+	if to > tip && from <= tip {
+		to = tip
+	}
+	if to-from >= MiningBlocksMaxLimit {
 		http.Error(w, fmt.Sprintf("range exceeds MiningBlocksMaxLimit=%d headers", MiningBlocksMaxLimit), http.StatusBadRequest)
 		return
 	}
