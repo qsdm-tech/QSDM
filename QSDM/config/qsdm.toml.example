@@ -153,9 +153,16 @@ edge_relay_only_activation_height = 833800
 # 0 = never (the default). Every validator must use the same value.
 # stream_ed25519_retirement_height = 0  # env QSDM_STREAM_ED25519_RETIREMENT_HEIGHT
 # QSDM-20 tokens (qsdm/token/v1, QSDM/docs/docs/QSDM_20.md): token
-# transactions are valid from this height. 0 = off (the default): nodes refuse
-# every token transaction. Every validator must use the same value.
-# qsdm20_activation_height = 0  # env QSDM_QSDM20_ACTIVATION_HEIGHT
+# transactions are valid from this height. Unset or 0 = the public network's
+# height, 1,400,000. Every validator must use the same value.
+# qsdm20_activation_height = 1400000  # env QSDM_QSDM20_ACTIVATION_HEIGHT
+# Network-funded rewards: the first height and the three fund addresses. Leave
+# all four unset for the public network's published values, or set all four; a
+# node with only some of them refuses to start (exit code 78).
+# network_rewards_activation_height = 1210000  # env QSDM_NETWORK_REWARDS_ACTIVATION_HEIGHT
+# network_rewards_ops_fund = "<64 hex address>"       # env QSDM_NETWORK_REWARDS_OPS_FUND
+# network_rewards_play_fund = "<64 hex address>"      # env QSDM_NETWORK_REWARDS_PLAY_FUND
+# network_rewards_security_fund = "<64 hex address>"  # env QSDM_NETWORK_REWARDS_SECURITY_FUND
 signer_key_path = "qsdm_consensus_signer.json"
 # Whose blocks this node may append. A node that appends blocks made by other
 # nodes (every node that does not produce blocks itself) refuses to start,
