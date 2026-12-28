@@ -467,6 +467,18 @@ func (c *Coordinator) handleComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	job, exists := c.jobs[result.JobID]
+	if exists && job.WorkerID != workerID {
+		// Another worker's lease: refuse before anything of that lease is
+		// touched. It stays with its worker, who can still complete it.
+		if worker, registered := c.workers[workerID]; registered {
+			worker.RejectedJobs++
+			worker.LastSeenAt = time.Now().UTC().Format(time.RFC3339Nano)
+			c.workers[workerID] = worker
+		}
+		c.mu.Unlock()
+		writePoolError(w, http.StatusUnprocessableEntity, "result job or worker does not match the lease")
+		return
+	}
 	if _, busy := c.completing[result.JobID]; busy {
 		c.mu.Unlock()
 		writePoolError(w, http.StatusConflict, "job completion is already being verified")
@@ -950,11 +962,16 @@ func formatOptionalTime(value time.Time) string {
 	return value.UTC().Format(time.RFC3339Nano)
 }
 
+// rejectJob drops workerID's own lease on jobID after a refused completion.
+// handleComplete has checked that the lease is workerID's.
 func (c *Coordinator) rejectJob(workerID, jobID string) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	delete(c.jobs, jobID)
 	delete(c.completing, jobID)
+	if job, exists := c.jobs[jobID]; exists && job.WorkerID != workerID {
+		return
+	}
+	delete(c.jobs, jobID)
 	c.releaseComputeJobLocked(jobID, time.Now().UTC(), "Agent result failed verification; job returned to queue")
 	worker := c.workers[workerID]
 	worker.RejectedJobs++
