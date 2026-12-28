@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -401,5 +402,38 @@ func TestKeystoreSchemaShapeStable(t *testing.T) {
 		if !found {
 			t.Errorf("v1 keystore contains unexpected field %q — bump Version when adding new fields", k)
 		}
+	}
+}
+
+// A file that names one wallet and holds the key of another is refused.
+func TestDecryptRefusesTheKeyOfAnotherWallet(t *testing.T) {
+	pubA, privA := genKeypair(t)
+	pubB, privB := genKeypair(t)
+	pass := []byte("passphrase")
+	a, err := Encrypt(pubA, privA, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := Encrypt(pubB, privB, pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mixed := a
+	mixed.PublicKey, mixed.Address = b.PublicKey, b.Address
+	if err := Validate(mixed); err != nil {
+		t.Fatalf("the mixed file must pass Validate for this test: %v", err)
+	}
+	if key, err := Decrypt(mixed, pass); !errors.Is(err, ErrKeyMismatch) || key != nil {
+		t.Fatalf("mixed file: key %d bytes, err %v, want ErrKeyMismatch", len(key), err)
+	}
+	if _, err := Decrypt(mixed, []byte("wrong")); !errors.Is(err, ErrInvalidPassphrase) {
+		t.Fatalf("mixed file, wrong passphrase: %v, want ErrInvalidPassphrase", err)
+	}
+	notAKey, err := Encrypt(pubA, bytes.Repeat([]byte{1}, len(privA)), pass)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Decrypt(notAKey, pass); !errors.Is(err, ErrKeyMismatch) {
+		t.Fatalf("bytes that are no key of this wallet: %v, want ErrKeyMismatch", err)
 	}
 }

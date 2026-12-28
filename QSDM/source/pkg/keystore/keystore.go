@@ -53,6 +53,7 @@
 package keystore
 
 import (
+	"bytes"
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
@@ -64,6 +65,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/cloudflare/circl/sign/mldsa/mldsa87"
 	"golang.org/x/crypto/pbkdf2"
 )
 
@@ -345,6 +347,9 @@ func encryptSecret(secret, passphrase, additionalData []byte) (KDFParams, Cipher
 // can render a friendly "passphrase doesn't match this keystore"
 // message without disclosing whether the failure mode was the KDF, the
 // auth-tag, or the metadata.
+//
+// A key that decrypts but belongs to another wallet than the file names is
+// refused with ErrKeyMismatch.
 func Decrypt(ks Keystore, passphrase []byte) ([]byte, error) {
 	if err := Validate(ks); err != nil {
 		return nil, err
@@ -352,7 +357,34 @@ func Decrypt(ks Keystore, passphrase []byte) ([]byte, error) {
 	if len(passphrase) == 0 {
 		return nil, ErrInvalidPassphrase
 	}
-	return decryptSecret(ks.KDFParams, ks.CipherParams, ks.Ciphertext, passphrase, nil)
+	priv, err := decryptSecret(ks.KDFParams, ks.CipherParams, ks.Ciphertext, passphrase, nil)
+	if err != nil {
+		return nil, err
+	}
+	if !privateKeyMatches(priv, ks.PublicKey) {
+		zero(priv)
+		return nil, ErrKeyMismatch
+	}
+	return priv, nil
+}
+
+// ErrKeyMismatch refuses a keystore whose encrypted private key belongs to
+// another wallet than the public key and address written in the file.
+var ErrKeyMismatch = errors.New("keystore: integrity check failed: the private key in this file does not belong to its public key and address")
+
+// privateKeyMatches reports whether priv is an ML-DSA-87 private key whose
+// public key is publicKeyHex.
+func privateKeyMatches(priv []byte, publicKeyHex string) bool {
+	want, err := hex.DecodeString(publicKeyHex)
+	if err != nil {
+		return false
+	}
+	var sk mldsa87.PrivateKey
+	if err := sk.UnmarshalBinary(priv); err != nil {
+		return false
+	}
+	pk, ok := sk.Public().(*mldsa87.PublicKey)
+	return ok && bytes.Equal(pk.Bytes(), want)
 }
 
 // DecryptRecovery returns the 256-bit recovery entropy embedded in a
