@@ -530,9 +530,14 @@ func parseQSDM20TokensCursor(raw string) (uint64, string, bool) {
 	return height, id, true
 }
 
+// qsdm20MaxBalanceDigits is the number of digits of 2^256 - 1, the largest
+// balance a holder can have. A cursor with a longer one is refused before it
+// is parsed.
+const qsdm20MaxBalanceDigits = 78
+
 func parseQSDM20HoldersCursor(raw string) (*big.Int, string, bool) {
 	b, address, ok := strings.Cut(raw, ":")
-	if !ok || !qsdm20Hex64(address) || b == "" || strings.Trim(b, "0123456789") != "" {
+	if !ok || !qsdm20Hex64(address) || b == "" || len(b) > qsdm20MaxBalanceDigits || strings.Trim(b, "0123456789") != "" {
 		return nil, "", false
 	}
 	balance, ok := new(big.Int).SetString(b, 10)
