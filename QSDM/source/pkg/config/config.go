@@ -1459,8 +1459,9 @@ func (c *Config) Validate() error {
 		if err := validateProductionSecret("QSDM_DASHBOARD_METRICS_SCRAPE_SECRET", c.DashboardMetricsScrapeSecret); err != nil {
 			return err
 		}
-		if c.NodeRole.IsValidator() && authorizedBlockProducerCount(c.AuthorizedBlockProducers) == 0 {
-			return fmt.Errorf("consensus authorized_block_producers must include at least one pinned producer when strict_secrets=true for a validator")
+		// Either of the two names the block makers this node accepts; with a producer transition the list is not read.
+		if c.NodeRole.IsValidator() && c.ProducerTransition == nil && authorizedBlockProducerCount(c.AuthorizedBlockProducers) == 0 {
+			return fmt.Errorf("consensus authorized_block_producers must include at least one pinned producer (or a producer_transition must be set) when strict_secrets=true for a validator")
 		}
 	}
 
