@@ -88,6 +88,16 @@ func DefaultRewardCell(height uint64) float64 {
 // this case a node's own PULSE settlement would FREEZE mining, as a task action
 // did before task actions were admitted.
 //
+// QSDM-20 token txs (chain.QSDM20ContractID, "qsdm/token/v1") are admitted in a
+// block at or above the QSDM-20 activation height (chain.QSDM20ActiveAt, the
+// node's configured height; 0 = never), and stay a violation below it, where
+// no node applies them. The applier plans the token change, then charges the
+// fee and bumps the sender's nonce in one step, and commits the token change
+// only after that, so a refused token tx leaves no trace. They cannot touch the
+// funder: a token tx moves no CELL, has no recipient, and its sender is
+// hex(sha256(ML-DSA key)). Without this case a producer's first token tx would
+// FREEZE mining, as a task action did before task actions were admitted.
+//
 // AuditTxFamilies is the strict audit (TxFamilyPolicy{}); see
 // AuditTxFamiliesWith for the enrollment family.
 func AuditTxFamilies(blk *chain.Block) []FamilyViolation {
@@ -129,6 +139,7 @@ func AuditTxFamiliesWith(blk *chain.Block, policy TxFamilyPolicy) []FamilyViolat
 		case tx.ContractID == chain.WalletTransferContractID:
 		case tx.ContractID == chain.TaskContractID:
 		case tx.ContractID == chain.PulseContractID:
+		case tx.ContractID == chain.QSDM20ContractID && chain.QSDM20ActiveAt(blk.Height):
 		case policy.Enrollment && tx.ContractID == enrollment.SignedContractID:
 		default:
 			out = append(out, FamilyViolation{TxID: tx.ID, ContractID: tx.ContractID})
