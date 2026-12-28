@@ -110,8 +110,8 @@ func (j *journalLines) split(data []byte, atEOF bool) (int, []byte, error) {
 
 // LoadVerifiedJournal is the startup load of a producer with a producer
 // transition. It reads path as LoadChainNDJSON does (one block per line,
-// blank lines skipped, lines up to 4 MiB, repeated values shared) and
-// authenticates each block as it is decoded, exactly as
+// blank lines skipped, lines up to MaxJournalLineBytes, repeated values
+// shared) and authenticates each block as it is decoded, exactly as
 // ValidateProducerTransitionChain authenticates a loaded chain: the journal
 // must start at genesis, be contiguous and linked, reach the final approved
 // checkpoint, every block must satisfy the producer schedule, and every
@@ -157,13 +157,14 @@ type journalItem struct {
 // the startup load of a copy of the real journal (880,377 blocks, six workers,
 // the restore harness in cmd/qsdm/restore_bench_test.go) took 25.0 seconds
 // instead of 28.0 (mean of five runs each), at the same peak memory. Journal
-// lines are about 10 KB, so this holds about half a megabyte (at most 4 MiB a
-// line).
+// lines are about 10 KB, so this holds about half a megabyte (at most
+// MaxJournalLineBytes a line).
 const journalReadAhead = 8
 
 // journalPipeline reads a journal as LoadChainNDJSON does (one block per
-// line, blank lines skipped, lines up to 4 MiB) and runs work on every line
-// on its own goroutines. The reader queues each line, in journal order, on
+// line, blank lines skipped, lines up to MaxJournalLineBytes) and runs work
+// on every line on its own goroutines. The reader queues each line, in
+// journal order, on
 // order and hands it to a free worker; the caller takes the lines from order
 // and waits for each one's done, so at most journalReadAhead lines per worker
 // are read ahead of the line the caller waits for.
@@ -191,7 +192,7 @@ func startJournalPipeline(f *os.File, workers int, work func(*journalItem)) *jou
 		defer close(p.order)
 		var lines journalLines
 		scanner := bufio.NewScanner(f)
-		scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024) // LoadChainNDJSON's limits
+		scanner.Buffer(make([]byte, 0, 64*1024), MaxJournalLineBytes) // LoadChainNDJSON's limits
 		scanner.Split(lines.split)
 		var index uint64
 		lineno := 0

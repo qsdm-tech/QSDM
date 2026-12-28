@@ -144,8 +144,34 @@ func qsdm20UnitsString(v *big.Int) string {
 
 // QSDM20StateStore is the consensus token state.
 type QSDM20StateStore struct {
+	// mu is always released by defer: a read section that is not a whole
+	// method runs in a closure for it, so a panic inside cannot leave the
+	// store locked and stall every later apply.
 	mu     sync.RWMutex
 	tokens map[string]*qsdm20Token
+
+	// root caches StateRoot while rootValid. Every change of tokens goes
+	// through commitLocked, which clears it, or RestoreFromChainReplay and
+	// ChainReplayClone, which copy it with the tokens it was computed from,
+	// so the cached value is always the root of the current state. It is
+	// computed again only after a change, not on every block and every read.
+	root      string
+	rootValid bool
+
+	// names indexes the tokens' symbol and name keys for the QSDM-20 name
+	// rule (qsdm20_names.go, block-maker policy). It is never part of the
+	// state and nothing here writes it: the rule's lookup builds it from
+	// tokens and brings it up to date itself, under namesMu, which it takes
+	// while holding mu for reading.
+	namesMu sync.Mutex
+	names   *qsdm20NameIndex
+}
+
+// commitLocked runs a planned change and drops the cached root. The caller
+// holds the write lock.
+func (s *QSDM20StateStore) commitLocked(commit func()) {
+	commit()
+	s.rootValid = false
 }
 
 // NewQSDM20StateStore returns an empty token state.
@@ -174,13 +200,16 @@ func (s *QSDM20StateStore) ApplyHistoricalTx(tx *mempool.Tx, height uint64) erro
 	if err != nil {
 		return err
 	}
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	commit, err := s.planLocked(action, tx.Sender, tx.Nonce, height)
 	if err != nil {
 		return err
 	}
-	commit()
+	s.commitLocked(commit)
 	return nil
 }
 
@@ -201,6 +230,9 @@ func (s *QSDM20StateStore) ApplyEconomicTxAtHeight(tx *mempool.Tx, accounts *Acc
 	if err != nil {
 		return err
 	}
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
+		return err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	commit, err := s.planLocked(action, tx.Sender, tx.Nonce, height)
@@ -210,7 +242,7 @@ func (s *QSDM20StateStore) ApplyEconomicTxAtHeight(tx *mempool.Tx, accounts *Acc
 	if err := accounts.ChargeAndBumpNonce(tx.Sender, tx.Fee, tx.Nonce); err != nil {
 		return err
 	}
-	commit()
+	s.commitLocked(commit)
 	return nil
 }
 
@@ -226,9 +258,15 @@ func (s *QSDM20StateStore) CheckEconomicTx(tx *mempool.Tx, accounts *AccountStor
 	if err != nil {
 		return err
 	}
-	s.mu.RLock()
-	_, err = s.planLocked(action, tx.Sender, tx.Nonce, 0)
-	s.mu.RUnlock()
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
+		return err
+	}
+	err = func() error {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		_, err := s.planLocked(action, tx.Sender, tx.Nonce, 0)
+		return err
+	}()
 	if err != nil {
 		return err
 	}
@@ -432,12 +470,15 @@ func (s *QSDM20StateStore) Tokens() []QSDM20Token {
 	if s == nil {
 		return nil
 	}
-	s.mu.RLock()
-	out := make([]QSDM20Token, 0, len(s.tokens))
-	for _, tok := range s.tokens {
-		out = append(out, tok.view())
-	}
-	s.mu.RUnlock()
+	out := func() []QSDM20Token {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		out := make([]QSDM20Token, 0, len(s.tokens))
+		for _, tok := range s.tokens {
+			out = append(out, tok.view())
+		}
+		return out
+	}()
 	sort.Slice(out, func(i, j int) bool {
 		if out[i].CreatedHeight != out[j].CreatedHeight {
 			return out[i].CreatedHeight > out[j].CreatedHeight
@@ -453,21 +494,26 @@ func (s *QSDM20StateStore) Holders(id string) ([]QSDM20Holder, bool) {
 	if s == nil {
 		return nil, false
 	}
-	s.mu.RLock()
-	tok, ok := s.tokens[id]
-	if !ok {
-		s.mu.RUnlock()
-		return nil, false
-	}
 	type holding struct {
 		address string
 		balance *big.Int
 	}
-	rows := make([]holding, 0, len(tok.balances))
-	for addr, b := range tok.balances {
-		rows = append(rows, holding{address: addr, balance: b})
+	rows, ok := func() ([]holding, bool) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		tok, ok := s.tokens[id]
+		if !ok {
+			return nil, false
+		}
+		rows := make([]holding, 0, len(tok.balances))
+		for addr, b := range tok.balances {
+			rows = append(rows, holding{address: addr, balance: b})
+		}
+		return rows, true
+	}()
+	if !ok {
+		return nil, false
 	}
-	s.mu.RUnlock()
 	sort.Slice(rows, func(i, j int) bool {
 		if c := rows[i].balance.Cmp(rows[j].balance); c != 0 {
 			return c > 0
@@ -486,18 +532,21 @@ func (s *QSDM20StateStore) BalancesOf(address string) []QSDM20Balance {
 	if s == nil {
 		return nil
 	}
-	s.mu.RLock()
-	out := make([]QSDM20Balance, 0)
-	for _, tok := range s.tokens {
-		b, ok := tok.balances[address]
-		if !ok {
-			continue
+	out := func() []QSDM20Balance {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		out := make([]QSDM20Balance, 0)
+		for _, tok := range s.tokens {
+			b, ok := tok.balances[address]
+			if !ok {
+				continue
+			}
+			out = append(out, QSDM20Balance{
+				Token: tok.id, Symbol: tok.symbol, Name: tok.name, Decimals: tok.decimals, Balance: b.String(),
+			})
 		}
-		out = append(out, QSDM20Balance{
-			Token: tok.id, Symbol: tok.symbol, Name: tok.name, Decimals: tok.decimals, Balance: b.String(),
-		})
-	}
-	s.mu.RUnlock()
+		return out
+	}()
 	sort.Slice(out, func(i, j int) bool { return out[i].Token < out[j].Token })
 	return out
 }
@@ -513,6 +562,7 @@ func (s *QSDM20StateStore) ChainReplayClone() ChainReplayApplier {
 	for id, tok := range s.tokens {
 		clone.tokens[id] = tok.clone()
 	}
+	clone.root, clone.rootValid = s.root, s.rootValid
 	return clone
 }
 
@@ -526,15 +576,19 @@ func (s *QSDM20StateStore) RestoreFromChainReplay(from ChainReplayApplier) error
 	if !ok || other == nil {
 		return errors.New("chain: QSDM-20 restore expects *QSDM20StateStore")
 	}
-	other.mu.RLock()
-	tokens := make(map[string]*qsdm20Token, len(other.tokens))
-	for id, tok := range other.tokens {
-		tokens[id] = tok.clone()
-	}
-	other.mu.RUnlock()
+	tokens, root, rootValid := func() (map[string]*qsdm20Token, string, bool) {
+		other.mu.RLock()
+		defer other.mu.RUnlock()
+		tokens := make(map[string]*qsdm20Token, len(other.tokens))
+		for id, tok := range other.tokens {
+			tokens[id] = tok.clone()
+		}
+		return tokens, other.root, other.rootValid
+	}()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.tokens = tokens
+	s.root, s.rootValid = root, rootValid
 	return nil
 }
 
@@ -545,8 +599,48 @@ func (s *QSDM20StateStore) StateRoot() string {
 	if s == nil {
 		return ""
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
+	if root, ok := func() (string, bool) {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.root, s.rootValid
+	}(); ok {
+		return root
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.rootValid {
+		s.root = s.computeStateRootLocked()
+		s.rootValid = true
+	}
+	return s.root
+}
+
+// LastStateRoot returns the token state root that StateRoot computed last,
+// without computing it again. On a producer that is the root at the last
+// sealed block that held tokens (EnrollmentAwareApplier.StateRoot at the
+// seal). On a follower it is the root at the last appended block. The read
+// API serves it, so a read never takes the write lock to rehash every token
+// between two token applies. Consensus code keeps
+// calling StateRoot. Only when no root was ever computed does this fall back
+// to StateRoot, once (commitLocked clears rootValid, never root).
+func (s *QSDM20StateStore) LastStateRoot() string {
+	if s == nil {
+		return ""
+	}
+	root := func() string {
+		s.mu.RLock()
+		defer s.mu.RUnlock()
+		return s.root
+	}()
+	if root != "" {
+		return root
+	}
+	return s.StateRoot()
+}
+
+// computeStateRootLocked hashes the whole token state. The caller holds the
+// lock (read or write).
+func (s *QSDM20StateStore) computeStateRootLocked() string {
 	ids := make([]string, 0, len(s.tokens))
 	for id := range s.tokens {
 		ids = append(ids, id)

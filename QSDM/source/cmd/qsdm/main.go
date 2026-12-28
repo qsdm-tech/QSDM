@@ -1753,6 +1753,14 @@ func main() {
 	// production, in validation and in replay. Streams opened below it can
 	// still take receipts, settle and close. Zero, the default, changes
 	// nothing. (Ed25519 SignedTx are refused at admission regardless.)
+	nrCfg, nrErr := networkRewardsConfig(cfg)
+	if nrErr == nil {
+		nrErr = chain.SetNetworkRewards(nrCfg)
+	}
+	if nrErr != nil {
+		fatalRestore("network rewards: %v ([consensus] network_rewards_*, QSDM_NETWORK_REWARDS_*)", nrErr)
+	}
+	logNetworkRewards(logger)
 	chain.SetStreamEd25519RetirementHeight(cfg.StreamEd25519RetirementHeight)
 	if cfg.StreamEd25519RetirementHeight > 0 {
 		logger.Info("Stream Ed25519 session-key retirement scheduled",
@@ -1952,6 +1960,9 @@ func main() {
 	// another recorded or pending transaction (chain.ErrTxIDTaken): a
 	// transaction ID names one transaction, whatever its contract.
 	api.SetTaskActionMempool(adminProducer.TaskActionSubmitter())
+	// Signed enrollments too: refused when their ID is reserved or already
+	// recorded, or when they would fail against the committed state.
+	api.SetEnrollmentMempool(adminProducer.EnrollmentSubmitter())
 	if !api.TaskActionSubmissionReady() {
 		log.Fatal("signed task-action submission dependencies are not ready")
 	}
@@ -2888,6 +2899,7 @@ func main() {
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("poe", poeMetricsCollector(adminProducer))
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("pq_only", pqOnlyMetricsCollector())
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("edge_relay_only", edgeRelayOnlyMetricsCollector())
+	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("network_rewards", networkRewardsMetricsCollector(adminAccounts, adminProducer))
 	monitoring.GlobalScrapePrometheusExporter().RegisterCollector("rc1120", rc1120MetricsCollector(adminProducer))
 
 	// HL1 (d): in the producer role a gossiped block is never appended
@@ -4093,20 +4105,20 @@ func (p emissionStoreProbe) Snapshot() api.MiningEmissionSnapshot {
 	if p.producer != nil && p.producer.HasTip() {
 		tip = p.producer.TipHeight()
 	}
-	rewardDust := p.schedule.BlockRewardDust(tip + 1)
+	rewardDust := p.schedule.RewardDustAt(tip + 1)
 	return api.MiningEmissionSnapshot{
 		ChainTip:               tip,
 		MiningCapDust:          p.schedule.MiningCapDust,
 		BlocksPerEpoch:         p.schedule.BlocksPerEpoch,
 		TargetBlockTimeSeconds: p.schedule.TargetBlockTimeSeconds,
-		CurrentEpoch:           p.schedule.EpochForHeight(tip),
+		CurrentEpoch:           p.schedule.EpochAt(tip),
 		BlockRewardDust:        rewardDust,
-		BlockRewardCell:        p.schedule.BlockRewardCell(tip + 1),
-		EmittedDust:            p.schedule.CumulativeEmittedDust(tip),
-		EmittedCell:            formatDustAsCellLocal(p.schedule.CumulativeEmittedDust(tip)),
-		RemainingDust:          p.schedule.RemainingSupplyDust(tip),
-		NextHalvingHeight:      p.schedule.NextHalvingHeight(tip),
-		NextHalvingETASeconds:  p.schedule.NextHalvingETA(tip),
+		BlockRewardCell:        p.schedule.RewardCellAt(tip + 1),
+		EmittedDust:            p.schedule.CumulativeDustAt(tip),
+		EmittedCell:            formatDustAsCellLocal(p.schedule.CumulativeDustAt(tip)),
+		RemainingDust:          p.schedule.RemainingDustAt(tip),
+		NextHalvingHeight:      p.schedule.NextHalvingAt(tip),
+		NextHalvingETASeconds:  p.schedule.NextHalvingETAAt(tip),
 	}
 }
 

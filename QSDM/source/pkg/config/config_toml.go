@@ -237,8 +237,18 @@ type ConsensusConfigTOML struct {
 	// (source qsdm-edge-relay-v2 with every settlement check); unverified
 	// local resource proofs are refused. Zero, the default, never activates;
 	// blocks below the height replay exactly as before. Every validator must
-	// use the same value (the public pilot network: 833800).
+	// use the same value.
 	EdgeRelayOnlyActivationHeight uint64 `toml:"edge_relay_only_activation_height" yaml:"edge_relay_only_activation_height"`
+
+	// NetworkRewardsActivationHeight is the first height of the network-funded
+	// rewards rules (chain.SetNetworkRewards); the three fund addresses are
+	// required with it. Zero, the default, never activates; blocks below the
+	// height replay exactly as before. Every validator must use the same four
+	// values.
+	NetworkRewardsActivationHeight uint64 `toml:"network_rewards_activation_height" yaml:"network_rewards_activation_height"`
+	NetworkRewardsOpsFund          string `toml:"network_rewards_ops_fund" yaml:"network_rewards_ops_fund"`
+	NetworkRewardsPlayFund         string `toml:"network_rewards_play_fund" yaml:"network_rewards_play_fund"`
+	NetworkRewardsSecurityFund     string `toml:"network_rewards_security_fund" yaml:"network_rewards_security_fund"`
 
 	// StreamEd25519RetirementHeight is the first height at which a CELL
 	// stream open (qsdm/streams/v1) is refused, because every stream open
@@ -250,9 +260,9 @@ type ConsensusConfigTOML struct {
 
 	// QSDM20ActivationHeight is the first height at which QSDM-20 token
 	// transactions (qsdm/token/v1, QSDM/docs/docs/QSDM_20.md) are valid.
-	// Zero, the default, keeps them off: admission refuses every token
-	// transaction and no state root changes. Every validator must use the
-	// same value.
+	// Unset or 0 is the release default (config.QSDM20DefaultActivationHeight,
+	// 1,400,000). Below the height admission refuses every token transaction
+	// and no state root changes. Every validator must use the same value.
 	QSDM20ActivationHeight uint64 `toml:"qsdm20_activation_height" yaml:"qsdm20_activation_height"`
 
 	// SignerKeyPath stores the validator-only ML-DSA consensus hot key.

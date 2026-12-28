@@ -286,9 +286,9 @@ func (h *Handlers) StatusHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	schedule := chain.DefaultEmissionSchedule()
-	blockReward := schedule.BlockRewardDust(chainTip + 1)
-	emitted := schedule.CumulativeEmittedDust(chainTip)
-	currentEpoch := schedule.EpochForHeight(chainTip)
+	blockReward := schedule.RewardDustAt(chainTip + 1)
+	emitted := schedule.CumulativeDustAt(chainTip)
+	currentEpoch := schedule.EpochAt(chainTip)
 	capCell := formatDustAsCell(schedule.MiningCapDust)
 	emittedCell := formatDustAsCell(emitted)
 
@@ -320,12 +320,12 @@ func (h *Handlers) StatusHandler(w http.ResponseWriter, r *http.Request) {
 			CapCell:                capCell,
 			EmittedDust:            emitted,
 			EmittedCell:            emittedCell,
-			RemainingDust:          schedule.RemainingSupplyDust(chainTip),
+			RemainingDust:          schedule.RemainingDustAt(chainTip),
 			BlockRewardDust:        blockReward,
-			BlockRewardCell:        schedule.BlockRewardCell(chainTip + 1),
+			BlockRewardCell:        schedule.RewardCellAt(chainTip + 1),
 			CurrentEpoch:           currentEpoch,
-			NextHalvingHeight:      schedule.NextHalvingHeight(chainTip),
-			NextHalvingETASeconds:  schedule.NextHalvingETA(chainTip),
+			NextHalvingHeight:      schedule.NextHalvingAt(chainTip),
+			NextHalvingETASeconds:  schedule.NextHalvingETAAt(chainTip),
 			TargetBlockTimeSeconds: schedule.TargetBlockTimeSeconds,
 			BlocksPerEpoch:         schedule.BlocksPerEpoch,
 		},

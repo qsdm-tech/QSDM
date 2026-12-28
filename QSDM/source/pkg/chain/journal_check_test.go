@@ -276,7 +276,9 @@ func journalCheckCases() []journalCheckCase {
 		{name: "null line", edit: same, raw: func(d []byte) []byte { return insertLine(d, 6, "null\n") }},
 		{name: "unterminated last line", edit: same, raw: func(d []byte) []byte { return bytes.TrimSuffix(d, []byte("\n")) }},
 		{name: "torn last line", edit: same, raw: func(d []byte) []byte { return append(d, `{"height":14,"prev`...) }},
-		{name: "line over 4 MiB", edit: same, raw: func(d []byte) []byte {
+		// Accepted since MaxJournalLineBytes is 64 MiB; a line over it is
+		// TestJournalLoadersRefuseLineOverMax.
+		{name: "4 MiB line, now accepted", edit: same, raw: func(d []byte) []byte {
 			return insertLine(d, 9, `{"height":9,"x":"`+strings.Repeat("a", 4<<20)+"\"}\n")
 		}},
 		{name: "blank and CRLF lines", edit: same, raw: func(d []byte) []byte {

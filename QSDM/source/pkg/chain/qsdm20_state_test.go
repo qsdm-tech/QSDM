@@ -655,7 +655,7 @@ func TestQSDM20MinFeeAtApply(t *testing.T) {
 	r := newQSDM20Rig(t, 1)
 	alice := r.wallet(1)
 	create := qsdm20Create("APL", "Apply floor", 0, "1", "1", QSDM20MintNone, "")
-	r.refused(r.tx(alice, 0, create), ErrQSDM20Field)
-	r.refused(r.tx(alice, QSDM20MinFeeDust-1, create), ErrQSDM20Field)
+	r.refused(r.tx(alice, 0, create), ErrQSDM20FeeBelowFloor)
+	r.refused(r.tx(alice, QSDM20MinFeeDust-1, create), ErrQSDM20FeeBelowFloor)
 	r.mustApply(r.tx(alice, QSDM20MinFeeDust, create))
 }

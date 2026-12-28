@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -549,8 +550,17 @@ func (s *InMemoryState) RevokeLegacyOwners(currentHeight uint64) []LegacyOwnerRe
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	nodeIDs := make([]string, 0, len(s.byNodeID))
-	for nodeID := range s.byNodeID {
+	// Only the records the rule revokes are sorted. Every block after the
+	// sunset runs this, and sorting every node_id each time cost an
+	// O(n log n) pass and an n-sized allocation for what is, after the
+	// sunset block, an empty result. A record's eligibility depends only
+	// on its own fields, so filtering first revokes the same records in
+	// the same order.
+	var nodeIDs []string
+	for nodeID, rec := range s.byNodeID {
+		if rec == nil || !rec.Active() || canonicalWalletOwner(rec.Owner) {
+			continue
+		}
 		nodeIDs = append(nodeIDs, nodeID)
 	}
 	sort.Strings(nodeIDs)
@@ -558,9 +568,6 @@ func (s *InMemoryState) RevokeLegacyOwners(currentHeight uint64) []LegacyOwnerRe
 	var revoked []LegacyOwnerRevocation
 	for _, nodeID := range nodeIDs {
 		rec := s.byNodeID[nodeID]
-		if rec == nil || !rec.Active() || canonicalWalletOwner(rec.Owner) {
-			continue
-		}
 		rec.RevokedAtHeight = LegacyOwnerSunsetHeight
 		rec.UnbondMaturesAtHeight = LegacyOwnerSunsetHeight + UnbondWindow
 		delete(s.byGPUActive, rec.GPUUUID)
@@ -604,19 +611,36 @@ func (s *InMemoryState) ApplyUnenroll(nodeID string, currentHeight uint64) error
 // UnbondMaturesAtHeight ≤ currentHeight and returns the list of
 // (owner, stakeDust) pairs that should be credited back. Called
 // by the block-time hook (follow-on commit).
+//
+// The releases come back in node_id order, the same on every node.
+// The caller credits them one by one, and before the dust fork an
+// account balance is a float64: crediting two stakes to one owner in
+// a different order can round differently, and the account state
+// root prints balances with %f, so two honest nodes could reach
+// different roots from the same block. Ranging over the
+// map alone gave a random order.
 func (s *InMemoryState) SweepMaturedUnbonds(currentHeight uint64) []UnbondRelease {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var released []UnbondRelease
+	var ids []string
 	for nodeID, rec := range s.byNodeID {
 		if rec.MatureForUnbond(currentHeight) {
-			released = append(released, UnbondRelease{
-				NodeID:    nodeID,
-				Owner:     rec.Owner,
-				StakeDust: rec.StakeDust,
-			})
-			delete(s.byNodeID, nodeID)
+			ids = append(ids, nodeID)
 		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	sort.Strings(ids)
+	released := make([]UnbondRelease, 0, len(ids))
+	for _, nodeID := range ids {
+		rec := s.byNodeID[nodeID]
+		released = append(released, UnbondRelease{
+			NodeID:    nodeID,
+			Owner:     rec.Owner,
+			StakeDust: rec.StakeDust,
+		})
+		delete(s.byNodeID, nodeID)
 	}
 	return released
 }
@@ -795,8 +819,18 @@ func (s *InMemoryState) StateRoot() string {
 		return ""
 	}
 
+	// The hashed bytes are exactly the ones the earlier fmt.Fprintf version
+	// wrote (registry_root_test.go keeps that version and compares the two):
+	// %s of a string is the string unchanged and %d of an integer is its
+	// decimal digits. Building each line in one reused buffer skips fmt and
+	// the per-record allocations; this root runs over every record twice
+	// per block a follower appends.
 	h := sha256.New()
-	_, _ = fmt.Fprintf(h, "qsdm-enrollment-state-v1\nrecords=%d\n", len(s.byNodeID))
+	buf := make([]byte, 0, 8192)
+	buf = append(buf, "qsdm-enrollment-state-v1\nrecords="...)
+	buf = strconv.AppendInt(buf, int64(len(s.byNodeID)), 10)
+	buf = append(buf, '\n')
+	_, _ = h.Write(buf)
 	keys := make([]string, 0, len(s.byNodeID))
 	for nodeID := range s.byNodeID {
 		keys = append(keys, nodeID)
@@ -804,25 +838,40 @@ func (s *InMemoryState) StateRoot() string {
 	sort.Strings(keys)
 	for _, nodeID := range keys {
 		rec := s.byNodeID[nodeID]
+		buf = buf[:0]
 		if rec == nil {
-			_, _ = fmt.Fprintf(h, "record:%s:<nil>\n", nodeID)
+			buf = append(buf, "record:"...)
+			buf = append(buf, nodeID...)
+			buf = append(buf, ":<nil>\n"...)
+			_, _ = h.Write(buf)
 			continue
 		}
-		_, _ = fmt.Fprintf(h,
-			"record\x00node=%s\x00owner=%s\x00operator=%s\x00gpu=%s\x00hmac=%s\x00stake=%d\x00bond=%s\x00required=%d\x00enrolled=%d\x00revoked=%d\x00matures=%d\x00memo=%s\n",
-			rec.NodeID,
-			rec.Owner,
-			rec.OperatorPublicKey,
-			rec.GPUUUID,
-			hex.EncodeToString(rec.HMACKey),
-			rec.StakeDust,
-			rec.NormalizedBondMode(),
-			rec.RequiredBondDust(),
-			rec.EnrolledAtHeight,
-			rec.RevokedAtHeight,
-			rec.UnbondMaturesAtHeight,
-			rec.Memo,
-		)
+		buf = append(buf, "record\x00node="...)
+		buf = append(buf, rec.NodeID...)
+		buf = append(buf, "\x00owner="...)
+		buf = append(buf, rec.Owner...)
+		buf = append(buf, "\x00operator="...)
+		buf = append(buf, rec.OperatorPublicKey...)
+		buf = append(buf, "\x00gpu="...)
+		buf = append(buf, rec.GPUUUID...)
+		buf = append(buf, "\x00hmac="...)
+		buf = hex.AppendEncode(buf, rec.HMACKey)
+		buf = append(buf, "\x00stake="...)
+		buf = strconv.AppendUint(buf, rec.StakeDust, 10)
+		buf = append(buf, "\x00bond="...)
+		buf = append(buf, string(rec.NormalizedBondMode())...)
+		buf = append(buf, "\x00required="...)
+		buf = strconv.AppendUint(buf, rec.RequiredBondDust(), 10)
+		buf = append(buf, "\x00enrolled="...)
+		buf = strconv.AppendUint(buf, rec.EnrolledAtHeight, 10)
+		buf = append(buf, "\x00revoked="...)
+		buf = strconv.AppendUint(buf, rec.RevokedAtHeight, 10)
+		buf = append(buf, "\x00matures="...)
+		buf = strconv.AppendUint(buf, rec.UnbondMaturesAtHeight, 10)
+		buf = append(buf, "\x00memo="...)
+		buf = append(buf, rec.Memo...)
+		buf = append(buf, '\n')
+		_, _ = h.Write(buf)
 	}
 
 	evidence := make([]string, 0, len(s.seenEvidence))
@@ -830,10 +879,16 @@ func (s *InMemoryState) StateRoot() string {
 		evidence = append(evidence, hex.EncodeToString(hash[:]))
 	}
 	sort.Strings(evidence)
-	_, _ = fmt.Fprintf(h, "evidence=%d\n", len(evidence))
+	buf = buf[:0]
+	buf = append(buf, "evidence="...)
+	buf = strconv.AppendInt(buf, int64(len(evidence)), 10)
+	buf = append(buf, '\n')
 	for _, hash := range evidence {
-		_, _ = fmt.Fprintf(h, "evidence:%s\n", hash)
+		buf = append(buf, "evidence:"...)
+		buf = append(buf, hash...)
+		buf = append(buf, '\n')
 	}
+	_, _ = h.Write(buf)
 	return hex.EncodeToString(h.Sum(nil))
 }
 

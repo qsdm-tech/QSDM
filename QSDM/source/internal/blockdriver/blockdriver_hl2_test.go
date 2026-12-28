@@ -120,3 +120,24 @@ func TestTick_ThreeMinersEmitRewardCell(t *testing.T) {
 		t.Fatal("an empty block emitted")
 	}
 }
+
+// The driver pays the network-rewards schedule from its activation height:
+// 4.56 CELL, then halvings by allocation (pkg/chain/network_rewards.go).
+func TestRewardDustNetworkRewardsFromActivation(t *testing.T) {
+	if err := chain.SetNetworkRewards(chain.NetworkRewardsConfig{ActivationHeight: 50,
+		OpsFund: strings.Repeat("a1", 32), PlayFund: strings.Repeat("b2", 32),
+		SecurityFund: strings.Repeat("c3", 32)}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = chain.SetNetworkRewards(chain.NetworkRewardsConfig{}) })
+	h := newHarness(t, true, func(c *Config) { c.FlatRewardPerBlock = 0 })
+	if got := h.d.rewardDustForHeight(49); got != chain.DefaultEmissionSchedule().BlockRewardDust(49) {
+		t.Fatalf("below the height: %d", got)
+	}
+	if got := h.d.rewardDustForHeight(50); got != chain.NetworkRewardsBlockRewardDust {
+		t.Fatalf("from the height: %d", got)
+	}
+	if got := h.d.rewardCellForHeight(50); got != 4.56 {
+		t.Fatalf("from the height in CELL: %v", got)
+	}
+}
