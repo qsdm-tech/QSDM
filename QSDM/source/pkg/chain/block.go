@@ -211,6 +211,9 @@ type BlockProducer struct {
 	// TipHeight() returns 0 as a floor) from "tip height is
 	// zero" (true, genesis sealed). Atomic so reads are lock-free.
 	tipHeightSet atomic.Bool
+	// taskAdmissionView is the task store that mempool admission reads
+	// (task_admission.go); nil refuses nothing.
+	taskAdmissionView atomic.Pointer[taskAdmissionViewBox]
 	// poeHist indexes the transaction IDs of the last
 	// poe.ParentWindowBlocks blocks of chain, for the Proof-of-
 	// Entanglement parent rules (poe.go). Built only while a PoE
