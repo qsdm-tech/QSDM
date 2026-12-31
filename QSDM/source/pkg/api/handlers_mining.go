@@ -885,6 +885,7 @@ func (h *Handlers) ChainBlocksHandler(w http.ResponseWriter, r *http.Request) {
 		if h, ok := rawBlockHeight(blocks[n-1]); ok {
 			to = h
 		} else {
+			// #nosec G115 -- n counts served blocks: at least 1, below limit.
 			to = from + uint64(n) - 1
 		}
 	}

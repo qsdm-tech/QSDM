@@ -41,6 +41,7 @@ func TestLedgerNetworkRewardsOwnerCapCountsMinerShare(t *testing.T) {
 }
 
 func TestReconcileNetworkRewardsOwnerEmitted(t *testing.T) {
+	requireHLSQLite(t)
 	lmNetworkRewards(t, 1)
 	w := newRCWorld(t, 9)
 	b1 := w.bootV2(rcV2Hash, nil)

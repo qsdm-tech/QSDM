@@ -314,6 +314,7 @@ func (w *rlfWorld) trippedCause() string {
 // shape before i8), and the failing token txs outbid everything (the no-seal
 // shape before i8).
 func TestRealLedgerPaysEveryTickThroughAFlood(t *testing.T) {
+	requireHLSQLite(t)
 	if rlfTicks <= legacymining.StallSeals || time.Duration(rlfTicks)*DefaultPeriod <= legacymining.NoSealTimeout {
 		t.Fatal("the run does not cross the FREEZE thresholds")
 	}
