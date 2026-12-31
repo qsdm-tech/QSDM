@@ -17,7 +17,7 @@ from 2026-04-22 on.
 
 ### Security
 
-- **2026-12-30: the public node source decides like the network again, and
+- **2026-12-31: the public node source decides like the network again, and
   thirteen fixes of the node release of the same day.**
   - Rules the network already ran, now in `QSDM/source` too: the network-funded
     rewards from block 1,210,000 with their published values built in, QSDM-20

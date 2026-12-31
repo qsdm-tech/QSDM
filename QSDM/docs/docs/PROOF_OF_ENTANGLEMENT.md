@@ -128,9 +128,11 @@ committed. Sign shortly before you submit.
 - Roll out in this order:
   1. upgrade every node with the height unset;
   2. release the clients;
-  3. watch the shadow counters;
-  4. set the same future height on the producer first, then on every
-     follower.
+  3. set the same future height on the producer first, then on every
+     follower;
+  4. watch the shadow counters until that height: they count only once a
+     height is set. If clients are not ready, move the height back on every
+     node in time.
 
   A follower that enforces when the producer does not would stop at the
   first block that breaks a rule.
