@@ -1,3 +1,14 @@
+## [1.4.33]
+
+- RTX 50 cards can mine. The miner's GPU program had no code for them, so the miner stopped at the start with "no kernel image is available for execution on the device". It now has code for the GTX 16 and RTX 20, 30, 40 and 50 series, and a form the driver can translate for later cards. The release build compiles this program from source and fails when a supported card is missing. For Windows and Linux.
+- Mining asks for no stake. The stake field is gone from both miner tasks, a start never stakes on them, and a stopped miner can be started again from My Node without one.
+- A free start without a question: a wallet that cannot pay the 10 CELL deposit (the enrollment bond) now sees one window that says what happens, and presses Start mining. Its first 10 CELL of rewards become the deposit. Only a wallet that can pay the deposit at once is asked which way it prefers.
+- The deposit is visible while it fills: "3.2 of 10 CELL" with a bar in the miner's details, and the percentage in My Node.
+- When the miner cannot start, Hive says why in plain words, for example that the NVIDIA driver is too old, that the graphics card is not supported, or that an antivirus program blocked the miner. The technical details follow below and in the log.
+- Available Tasks leaves out the three Edge Worker tasks while the wallet cannot pay their stake. Searching for them still shows them.
+- Browser wallet extension: Hive now carries the whole extension 0.7.0, not only a part of it.
+- Native programs: `qsdmcli`, the miner, the CUDA solver, the Edge agent and Edge control (1.3.8) are built from this release's source; the wallet host and the Edge GPU helper are the same files as in Hive 1.4.32.
+
 ## [1.4.32]
 
 - Tokens in one step: a website you connected, such as blackbeard.finance, can ask Hive to create a QSDM-20 token, to send, mint or burn one, or to close its minting. Hive checks every field, reads an existing token from the chain, and shows one approval with every detail. After you approve, Hive signs with the active wallet and sends it; the network fee is 0.000001 CELL (burned). For Windows and Linux.
