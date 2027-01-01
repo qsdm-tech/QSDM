@@ -18,10 +18,15 @@ import (
 	"github.com/blackbeardONE/QSDM/pkg/chain"
 )
 
-// maxLineBytes mirrors the 4 MiB bufio.Scanner ceiling of
-// chain.LoadChainNDJSON and chain.ReceiptStore.LoadNDJSON: a complete line
-// (including its '\n') longer than this does not load.
-const maxLineBytes = 4 * 1024 * 1024
+// Line limits. Each file is read with the line limit of the core loader that
+// reads it, a bufio.Scanner ceiling: a complete line longer than the limit,
+// its '\n' included, does not load.
+//   - journal: chain.MaxJournalLineBytes, the limit of chain.LoadChainNDJSON,
+//     chain.LoadVerifiedJournal and chain.CheckJournal (the journal scans and
+//     parseFragmentBlock);
+//   - receipts: maxReceiptLineBytes, the 4 MiB ceiling of
+//     chain.ReceiptStore.LoadNDJSON (the receipts scans).
+const maxReceiptLineBytes = 4 * 1024 * 1024
 
 // line is one complete, newline-terminated line of an NDJSON file.
 type line struct {
@@ -47,10 +52,11 @@ var errStop = errors.New("stop")
 
 // scanLines calls fn for every complete line of path, in order. A callback
 // may return errStop to end the scan early (the layout then covers only the
-// lines read so far). A complete line longer than maxLineBytes is a refusal,
-// as it is for the core loaders; the bytes after the last '\n' (the fragment)
-// are counted but never passed to fn.
-func scanLines(path string, fn func(l line) error) (layout, error) {
+// lines read so far). A complete line longer than maxLine bytes (its '\n'
+// included) is a refusal, as it is for the core loader of that file, whose
+// limit the caller passes; the bytes after the last '\n' (the fragment) are
+// counted but never passed to fn.
+func scanLines(path string, maxLine int, fn func(l line) error) (layout, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return layout{}, err
@@ -69,7 +75,7 @@ func scanLines(path string, fn func(l line) error) (layout, error) {
 		if len(chunk) > 0 {
 			out.Size += int64(len(chunk))
 			if !tooLong {
-				if len(acc)+len(chunk) > maxLineBytes {
+				if len(acc)+len(chunk) > maxLine {
 					tooLong, acc = true, acc[:0]
 				} else {
 					acc = append(acc, chunk...)
@@ -80,7 +86,7 @@ func scanLines(path string, fn func(l line) error) (layout, error) {
 		case rerr == nil:
 			no++
 			if tooLong {
-				return out, refusef("%s line %d (byte %d) exceeds the %d-byte loader limit", filepath.Base(path), no, lineStart, maxLineBytes)
+				return out, refusef("%s line %d (byte %d) exceeds the %d-byte loader limit", filepath.Base(path), no, lineStart, maxLine)
 			}
 			data := acc[:len(acc)-1]
 			if n := len(data); n > 0 && data[n-1] == '\r' {

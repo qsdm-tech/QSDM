@@ -22,10 +22,14 @@
 //   - Each tick (default every 10s) takes every pending proof
 //     ID, issues one transfer-tx per unique miner address
 //     from a long-lived "system funder" account carrying all
-//     of that address's IDs in an LMP1 payload, and calls
-//     producer.ProduceBlock(). The driver bypasses BFT/POL
-//     gates entirely (see cmd/qsdm/main.go for the conditional
-//     SetBFTSealGate / SetPreSealBFTRound skip in solo mode).
+//     of that address's IDs in an LMP1 payload, and hands
+//     those txs (or the heartbeat) to
+//     producer.ProduceBlockLead, which puts them first in the
+//     block. They never enter the mempool: a full pool cannot
+//     refuse them and fee-paying txs cannot push them out.
+//     The driver bypasses BFT/POL gates entirely (see
+//     cmd/qsdm/main.go for the conditional SetBFTSealGate /
+//     SetPreSealBFTRound skip in solo mode).
 //     The outcome is classified as SUCCESS, SAFE or
 //     POST-APPLY (§4.3); POST-APPLY fail-stops the process.
 //
@@ -109,7 +113,11 @@ type Config struct {
 	Producer *chain.BlockProducer
 
 	// Pool is the validator's admission-gated mempool.
-	// REQUIRED. In solo mode the gate is configured
+	// REQUIRED. The driver never adds its own txs to it:
+	// it hands them to Producer.ProduceBlockLead, which
+	// seals them ahead of the pool's txs. It only calls
+	// Pool.Remove on its own tx IDs after a tick, as a
+	// guard. In solo mode the gate is configured
 	// permissively (no BFT/POL extension predicate); see
 	// the v2wiring.ReinstallAdmissionGate(adminPool, nil)
 	// branch in cmd/qsdm/main.go.
@@ -148,7 +156,7 @@ type Config struct {
 
 	// LocalSeal is the local-seal flag shared with the
 	// cmd/qsdm persistence hook, which reads it at H8. The
-	// driver sets it immediately before ProduceBlock and
+	// driver sets it immediately before ProduceBlockLead and
 	// clears it immediately after. Nil allocates a private
 	// flag.
 	LocalSeal *atomic.Bool
@@ -239,8 +247,9 @@ func (noopRewardPenalty) MultiplierFor(string) float64 { return 1.0 }
 // Driver is the periodic block-production loop. It holds no
 // mutex: the tick runs on the single goroutine started by
 // Start, and every field read elsewhere (Stats) is atomic. So
-// no driver, HL1 or chain lock is held across Pool.Add,
-// ProduceBlock or Pool.Remove (§4.5 L1).
+// no driver, HL1 or chain lock is held across
+// ProduceBlockLead or Pool.Remove (§4.5 L1). The driver hands
+// its txs to ProduceBlockLead and never adds them to the pool.
 type Driver struct {
 	cfg Config
 
@@ -589,26 +598,13 @@ func (d *Driver) tick() {
 	// IDs are in flight; txs[i] carries claims[i].
 	txs, claims := d.planTxs(nextHeight, rewardCell, funder.Nonce)
 
-	added := make([]*mempool.Tx, 0, len(txs))
-	for _, tx := range txs {
-		if err := d.cfg.Pool.Add(tx); err != nil {
-			for _, admitted := range added {
-				d.cfg.Pool.Remove(admitted.ID)
-			}
-			d.release(claims)
-			d.SyncFunderNonce()
-			d.cfg.Logger.Warn("blockdriver: pool admission failed; retaining payouts",
-				"tx_id", tx.ID,
-				"error", err.Error())
-			d.blocksFailed.Add(1)
-			return
-		}
-		added = append(added, tx)
-	}
-
+	// The driver's own transactions go first in the block and never enter the
+	// mempool (ProduceBlockLead). A full pool cannot refuse them and fee-paying
+	// transactions cannot push them out. They apply first, so a block seals
+	// even when every pending transaction fails.
 	fp0 := d.fingerprint()
 	d.localSeal.Store(true)
-	blk, err := d.cfg.Producer.ProduceBlock()
+	blk, err := d.cfg.Producer.ProduceBlockLead(txs)
 	d.localSeal.Store(false)
 
 	switch classifyProduce(blk, err, fp0, d.fingerprint) {
@@ -710,9 +706,11 @@ func (d *Driver) release(claims []legacymining.Claim) {
 
 // onSuccess is §4.2 step 7. H8 has already moved the
 // included IDs to paid. Own txs that were not included are
-// removed from the pool before their IDs are released, so no
-// stale reward tx can be sealed later next to its
-// replacement.
+// released for the next tick. The driver hands its txs to
+// ProduceBlockLead and never adds them to the pool, so none
+// can be sealed later next to its replacement; the
+// Pool.Remove of each one before the release is only a
+// guard.
 func (d *Driver) onSuccess(blk *chain.Block, txs []*mempool.Tx, claims []legacymining.Claim, rewardDust uint64) {
 	included := make(map[string]struct{}, len(blk.Transactions))
 	for _, tx := range blk.Transactions {
@@ -760,17 +758,18 @@ func (d *Driver) onSuccess(blk *chain.Block, txs []*mempool.Tx, claims []legacym
 		"payouts", len(claims),
 		"proofs_paid", paidProofs,
 		"reward_dust", rewardDust,
-		"reward_cell", d.schedule.BlockRewardCell(blk.Height),
+		"reward_cell", d.schedule.RewardCellAt(blk.Height),
 		"epoch", d.schedule.EpochForHeight(blk.Height),
 		"penalised_payouts_total", d.penalisedPayouts.Load(),
 		"withheld_dust_total", d.withheldDust.Load())
 }
 
-// onSafe handles a ProduceBlock error that left the account
-// state unchanged (§4.3 SAFE). ProduceBlock may have restored
-// the drained batch to the pool, so every own tx is removed
-// before the IDs are released and the next tick rebuilds them
-// from the authoritative nonce.
+// onSafe handles a ProduceBlockLead error that left the
+// account state unchanged (§4.3 SAFE). The driver hands its
+// txs to ProduceBlockLead and never adds them to the pool, so
+// the Pool.Remove of every own tx is only a guard. The IDs
+// are then released and the next tick rebuilds the txs from
+// the authoritative nonce.
 func (d *Driver) onSafe(err error, txs []*mempool.Tx, claims []legacymining.Claim) {
 	for _, tx := range txs {
 		d.cfg.Pool.Remove(tx.ID)
@@ -912,7 +911,7 @@ func (d *Driver) rewardDustForHeight(height uint64) uint64 {
 	if height == 0 {
 		return 0
 	}
-	return d.schedule.BlockRewardDust(height)
+	return d.schedule.RewardDustAt(height)
 }
 
 // rewardCellForHeight returns the float-CELL reward, the unit

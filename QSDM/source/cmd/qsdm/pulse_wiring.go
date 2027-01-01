@@ -22,8 +22,11 @@ func applyPulseParams(cfg *config.Config) error {
 }
 
 // replayPulseStateFromBlocks rebuilds the PULSE state from blocks in order:
-// PULSE txs and the producer's escrow rewards. The account snapshot already
-// holds their balance effects.
+// PULSE txs and the producer's escrow rewards, each escrow recorded as the
+// applier recorded it (from the network-rewards height the escrow account
+// received the miner's share only: RecordEscrowFromBlock). The account
+// snapshot already holds their balance effects. The PULSE and network-rewards
+// settings must be installed first (main and hl1ReplayConsensusSettings do).
 func replayPulseStateFromBlocks(ps *chain.PulseStateStore, blocks []*chain.Block) (int, error) {
 	if ps == nil {
 		return 0, nil
@@ -45,7 +48,7 @@ func replayPulseStateFromBlocks(ps *chain.PulseStateStore, blocks []*chain.Block
 				n++
 			case tx.ContractID == chain.MiningRewardContractID:
 				if _, _, escrow := chain.ParsePulseEscrow(tx.Recipient); escrow {
-					if err := ps.RecordEscrow(tx, blk.Height); err != nil {
+					if err := ps.RecordEscrowFromBlock(tx, blk.Height); err != nil {
 						return n, fmt.Errorf("height %d tx %s: %w", blk.Height, tx.ID, err)
 					}
 					n++

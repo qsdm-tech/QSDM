@@ -73,18 +73,28 @@ type hl1rCore struct {
 
 	failJournal, failAccounts, failEnroll bool
 	// failReceipts makes H5 write receiptsPrefix complete lines of the
-	// block's receipts, then fail (an EIO after a partial append).
+	// block's receipts, then fail (an EIO after a partial append). A
+	// negative receiptsPrefix writes the lines through the block's first
+	// failed receipt.
 	failReceipts   bool
 	receiptsPrefix int
 
 	// plan, when set, returns the txs a sender submits to the block at
 	// height h in place of its self-transfer (nil keeps the self-transfer).
 	plan hl1rPlan
+	// lead, when set, makes seal produce with ProduceBlockLead (the i8
+	// producer path) instead of ProduceBlock: it returns the block driver's
+	// txs for the block at height h, sealed first and never pooled, and more
+	// txs to pool.
+	lead hl1rLead
 }
 
 // hl1rPlan chooses a sender's txs for the block at height h; nonce is the
 // sender's account nonce before the block.
 type hl1rPlan func(h uint64, sender string, nonce uint64) []*mempool.Tx
+
+// hl1rLead chooses the lead and the extra pooled txs of the block at height h.
+type hl1rLead func(c *hl1rCore, h uint64) (lead, pooled []*mempool.Tx)
 
 func hl1rSigner(t *testing.T) *chain.PersistentBFTSigner {
 	t.Helper()
@@ -160,7 +170,11 @@ func hl1rStartCore(t *testing.T, dir string, policy *producerpolicy.Transition, 
 		},
 		AppendReceipts: func(p string, h uint64) (int, error) {
 			if c.failReceipts {
-				return hl1rAppendPrefix(t, st.receipts, p, h, c.receiptsPrefix)
+				k := c.receiptsPrefix
+				if k < 0 {
+					k = hl1rThroughFirstFailure(t, st.receipts, h)
+				}
+				return hl1rAppendPrefix(t, st.receipts, p, h, k)
 			}
 			return st.receipts.AppendBlockNDJSON(p, h)
 		},
@@ -174,7 +188,7 @@ func hl1rStartCore(t *testing.T, dir string, policy *producerpolicy.Transition, 
 }
 
 // seal produces one block with a self-transfer from every sender (or the
-// txs of the plan).
+// txs of the plan), and with a lead, the lead and its pooled txs.
 func (c *hl1rCore) seal() *chain.Block {
 	c.t.Helper()
 	var h uint64
@@ -201,7 +215,18 @@ func (c *hl1rCore) seal() *chain.Block {
 		}
 		want += len(txs)
 	}
-	blk, err := c.st.producer.ProduceBlock()
+	produce := c.st.producer.ProduceBlock
+	if c.lead != nil {
+		lead, pooled := c.lead(c, h)
+		for _, tx := range pooled {
+			if err := c.st.pool.Add(tx); err != nil {
+				c.t.Fatal(err)
+			}
+		}
+		want += len(lead) + len(pooled)
+		produce = func() (*chain.Block, error) { return c.st.producer.ProduceBlockLead(lead) }
+	}
+	blk, err := produce()
 	if err != nil {
 		c.t.Fatalf("ProduceBlock: %v", err)
 	}
@@ -270,10 +295,24 @@ func hl1rAppendPrefix(t *testing.T, rs *chain.ReceiptStore, path string, h uint6
 	return k, fmt.Errorf("%w after %d line(s)", errHL1rFault, k)
 }
 
+// hl1rThroughFirstFailure is the number of height h's receipts, in H5 order,
+// up to and including its first failed one (a local failed-drop).
+func hl1rThroughFirstFailure(t *testing.T, rs *chain.ReceiptStore, h uint64) int {
+	t.Helper()
+	for i, r := range rs.GetByBlock(h) {
+		if r.Status == chain.ReceiptFailed {
+			return i + 1
+		}
+	}
+	t.Fatalf("height %d has no failed receipt", h)
+	return 0
+}
+
 // hl1rFixture is a crash state: blocks 0..j-1 sealed normally, then block j
 // sealed with the hook failing at step fault: H2, H3 (C4), H4 (C5), H5 (H5
 // fails before writing: the C6a/F1 state), H5p (H5 writes one complete line,
-// then fails) or H6.
+// then fails), H5f (H5 writes the lines through the block's first failed
+// receipt, then fails) or H6.
 type hl1rFixture struct {
 	dir    string
 	policy *producerpolicy.Transition
@@ -291,6 +330,13 @@ func hl1rCrash(t *testing.T, transition bool, j uint64, fault string) *hl1rFixtu
 // historical prefix (see hl1rCore.plan).
 func hl1rCrashPlan(t *testing.T, transition bool, j uint64, fault string, plan hl1rPlan) *hl1rFixture {
 	t.Helper()
+	return hl1rCrashLead(t, transition, j, fault, plan, nil)
+}
+
+// hl1rCrashLead is hl1rCrashPlan with a lead: the blocks after the
+// historical prefix are sealed by ProduceBlockLead (see hl1rCore.lead).
+func hl1rCrashLead(t *testing.T, transition bool, j uint64, fault string, plan hl1rPlan, lead hl1rLead) *hl1rFixture {
+	t.Helper()
 	f := &hl1rFixture{dir: t.TempDir()}
 	if transition {
 		policy, repl := hl1rTransitionPrefix(t, f.dir, 2)
@@ -299,7 +345,7 @@ func hl1rCrashPlan(t *testing.T, transition bool, j uint64, fault string, plan h
 		f.signer = hl1rSigner(t)
 	}
 	c := hl1rStartCore(t, f.dir, f.policy, f.signer)
-	c.plan = plan
+	c.plan, c.lead = plan, lead
 	for !c.st.producer.HasTip() || c.st.producer.TipHeight() < j-1 {
 		c.seal()
 	}
@@ -314,6 +360,8 @@ func hl1rCrashPlan(t *testing.T, transition bool, j uint64, fault string, plan h
 		c.failReceipts = true
 	case "H5p":
 		c.failReceipts, c.receiptsPrefix = true, 1
+	case "H5f":
+		c.failReceipts, c.receiptsPrefix = true, -1
 	case "H6":
 		c.fsys.syncDirCalls, c.fsys.failSyncDirCall = 0, 2
 	default:
@@ -321,7 +369,7 @@ func hl1rCrashPlan(t *testing.T, transition bool, j uint64, fault string, plan h
 	}
 	f.blkJ = c.seal()
 	c.crash()
-	step := strings.TrimSuffix(fault, "p")
+	step := fault[:2]
 	if len(c.causes) != 1 || !strings.HasPrefix(c.causes[0], legacymining.CausePersistPrefix+step+":") {
 		t.Fatalf("fail-stop causes = %q, want one persist:%s", c.causes, step)
 	}
@@ -1340,6 +1388,8 @@ func TestHL1ReplayStackMatchesMainWiring(t *testing.T) {
 	// SetRC1120ShadowFrom is the exception that stays off in replay on
 	// purpose: rc1120 shadow mode only counts (it never refuses), and a
 	// replay of history must count nothing (pkg/chain/rc1120_shadow.go).
+	// SetTaskAdmissionView only decides what enters the mempool
+	// (pkg/chain/task_admission.go); replay submits nothing to one.
 	mainSet := s.calls(mainFn, regexp.MustCompile(`^adminProducer\.Set`))
 	var names []string
 	for c := range mainSet {
@@ -1347,7 +1397,7 @@ func TestHL1ReplayStackMatchesMainWiring(t *testing.T) {
 	}
 	sort.Strings(names)
 	names = hl1rUniq(names)
-	wantMain := "adminProducer.SetAppendReceiptStore,adminProducer.SetAuthorizedBlockProducers,adminProducer.SetBFTSealGate,adminProducer.SetBlockSigner,adminProducer.SetPolFollower,adminProducer.SetPreSealBFTRound,adminProducer.SetProducerTransition,adminProducer.SetRC1120ShadowFrom,adminProducer.SetSealGuard"
+	wantMain := "adminProducer.SetAppendReceiptStore,adminProducer.SetAuthorizedBlockProducers,adminProducer.SetBFTSealGate,adminProducer.SetBlockSigner,adminProducer.SetPolFollower,adminProducer.SetPreSealBFTRound,adminProducer.SetProducerTransition,adminProducer.SetRC1120ShadowFrom,adminProducer.SetSealGuard,adminProducer.SetTaskAdmissionView"
 	if got := strings.Join(names, ","); got != wantMain {
 		t.Fatalf("main() producer options changed; review replay (hl1NewReplayStack):\n  %s", got)
 	}

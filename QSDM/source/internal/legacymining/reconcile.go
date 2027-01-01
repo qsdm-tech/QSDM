@@ -337,7 +337,7 @@ func (r *reconciler) owners(hash ConfigHash, ctr Counters) *reconcileFailure {
 	emitted := make(map[string]float64)
 	for _, rw := range r.rewards {
 		if rw.height >= from {
-			emitted[rw.recipient] += rw.amount
+			emitted[rw.recipient] += chain.OwnerCapCountedCell(rw.height, rw.amount)
 		}
 	}
 	r.rep.OwnerEpoch, r.rep.OwnerEmitted = epoch, emitted

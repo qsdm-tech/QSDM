@@ -93,7 +93,7 @@ func (t *tool) trimJournalFragment() error {
 	}
 	wc := &wCheck{w: w}
 	var last *blockRef
-	lay, err := scanLines(t.journal, func(l line) error {
+	lay, err := scanLines(t.journal, chain.MaxJournalLineBytes, func(l line) error {
 		b, ok, err := parseBlock(t.journal, l)
 		if err != nil || !ok {
 			return err
@@ -134,10 +134,11 @@ func (t *tool) trimJournalFragment() error {
 }
 
 // parseFragmentBlock decodes the bytes after the last '\n' as a block, if
-// they form one.
+// they form one. chain.LoadChainNDJSON loads such a last line only within
+// chain.MaxJournalLineBytes, so that is the limit here too.
 func parseFragmentBlock(path string, lay layout) (*chain.Block, bool) {
 	n := lay.Fragment()
-	if n <= 0 || n > maxLineBytes {
+	if n <= 0 || n > chain.MaxJournalLineBytes {
 		return nil, false
 	}
 	f, err := os.Open(path)
@@ -167,7 +168,7 @@ func (t *tool) trimReceiptsFragment() error {
 	}
 	var maxHeight uint64
 	var lines int
-	lay, err := scanLines(t.receipts, func(l line) error {
+	lay, err := scanLines(t.receipts, maxReceiptLineBytes, func(l line) error {
 		r, ok, err := parseReceipt(t.receipts, l)
 		if err != nil || !ok {
 			return err
@@ -206,7 +207,7 @@ func (t *tool) trimReceiptsFragment() error {
 // file must end with '\n', and it must hold at least one block.
 func (t *tool) completeJournalTip() (*blockRef, error) {
 	var last *blockRef
-	lay, err := scanLines(t.journal, func(l line) error {
+	lay, err := scanLines(t.journal, chain.MaxJournalLineBytes, func(l line) error {
 		b, ok, err := parseBlock(t.journal, l)
 		if err != nil || !ok {
 			return err
@@ -270,7 +271,7 @@ func (t *tool) trimAbove(h uint64) error {
 	var tip, kept *blockRef
 	cut := int64(-1)
 	removed := 0
-	lay, err := scanLines(t.journal, func(l line) error {
+	lay, err := scanLines(t.journal, chain.MaxJournalLineBytes, func(l line) error {
 		b, ok, err := parseBlock(t.journal, l)
 		if err != nil || !ok {
 			return err
@@ -388,7 +389,7 @@ func (t *tool) seed(s, f uint64, x string) error {
 	}
 	var last *blockRef
 	var atF []string
-	lay, err := scanLines(t.journal, func(l line) error {
+	lay, err := scanLines(t.journal, chain.MaxJournalLineBytes, func(l line) error {
 		b, ok, err := parseBlock(t.journal, l)
 		if err != nil || !ok {
 			return err
@@ -513,7 +514,7 @@ func PreTrimReceipts(path string, j uint64, now time.Time) (PreTrimResult, error
 		return PreTrimResult{}, refusef("%s is not a regular file", path)
 	}
 	res := PreTrimResult{Size: fi.Size(), Cut: -1}
-	lay, err := scanLines(path, func(l line) error {
+	lay, err := scanLines(path, maxReceiptLineBytes, func(l line) error {
 		r, ok, err := parseReceipt(path, l)
 		if err != nil || !ok {
 			return err

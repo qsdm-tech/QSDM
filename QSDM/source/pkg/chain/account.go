@@ -196,6 +196,64 @@ func (as *AccountStore) ApplyProtocolReward(tx *mempool.Tx, liquidAmount float64
 	return nil
 }
 
+// ProtocolCredit is one fund's part of a split protocol reward.
+type ProtocolCredit struct {
+	Address string
+	Amount  float64
+}
+
+// ApplyProtocolRewardSplit is ApplyProtocolReward for a split reward
+// (network_rewards.go): the funder is debited the whole reward, the recipient
+// is credited liquidAmount and each fund its credit, under one lock. The
+// parts may not exceed the reward by more than one dust of float rounding.
+func (as *AccountStore) ApplyProtocolRewardSplit(tx *mempool.Tx, liquidAmount float64, credits []ProtocolCredit) error {
+	if tx == nil {
+		return fmt.Errorf("nil protocol reward tx")
+	}
+	sum := liquidAmount
+	for _, c := range credits {
+		if c.Address == "" || c.Address == tx.Sender || !(c.Amount >= 0) {
+			return fmt.Errorf("invalid protocol reward credit %q %.8f", c.Address, c.Amount)
+		}
+		sum += c.Amount
+	}
+	if !(liquidAmount >= 0) || liquidAmount > tx.Amount || sum-tx.Amount > 1/float64(dustPerCELL) {
+		return fmt.Errorf("invalid split reward: liquid %.8f and credits %.8f for total %.8f", liquidAmount, sum-liquidAmount, tx.Amount)
+	}
+	as.mu.Lock()
+	defer as.mu.Unlock()
+
+	sender, ok := as.accounts[tx.Sender]
+	if !ok {
+		return fmt.Errorf("sender %s not found", tx.Sender)
+	}
+	if tx.Nonce != sender.Nonce {
+		return fmt.Errorf("nonce mismatch for %s: expected %d, got %d", tx.Sender, sender.Nonce, tx.Nonce)
+	}
+	total := tx.Amount + tx.Fee
+	if sender.Balance < total {
+		return fmt.Errorf("insufficient balance: have %.8f, need %.8f", sender.Balance, total)
+	}
+	sender.Balance -= total
+	sender.Nonce++
+	credit := func(addr string, amount float64) {
+		if amount <= 0 {
+			return
+		}
+		acc, exists := as.accounts[addr]
+		if !exists {
+			acc = &Account{Address: addr}
+			as.accounts[addr] = acc
+		}
+		acc.Balance += amount
+	}
+	credit(tx.Recipient, liquidAmount)
+	for _, c := range credits {
+		credit(c.Address, c.Amount)
+	}
+	return nil
+}
+
 // Debit removes funds if the account exists and has sufficient balance.
 func (as *AccountStore) Debit(address string, amount float64) error {
 	if amount <= 0 {

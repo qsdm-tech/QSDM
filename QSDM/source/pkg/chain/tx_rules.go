@@ -130,11 +130,9 @@ func checkTxRules(tx *mempool.Tx, height uint64) error {
 			return refuseTx(RC1120RuleFamily, tx,
 				fmt.Sprintf("contract %q may not appear in a block below the QSDM-20 activation height", tx.ContractID))
 		}
-		feeDust, err := qsdm20FeeDust(tx.Fee)
-		if err == nil {
-			err = checkQSDM20MinFee(feeDust)
-		}
-		if err != nil {
+		// From the activation height a token transaction pays at least the
+		// CELL transfer fee floor (QSDM20MinFeeDust).
+		if err := checkQSDM20MinFee(tx.Fee); err != nil {
 			return refuseTx(RC1120RuleShape, tx, err.Error())
 		}
 	case TaskContractID:

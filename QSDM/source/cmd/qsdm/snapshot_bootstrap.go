@@ -317,6 +317,9 @@ func snapshotVerifyDir(dir, scratch string, c snapshotConsensus, pinned *config.
 	if err := snapshotRequireEmptyStaking(filepath.Join(dir, hl1StakingName)); err != nil {
 		return res, err
 	}
+	if err := snapshotRequirePlainNames(filepath.Join(dir, hl1AccountsName), filepath.Join(dir, hl1EnrollmentName)); err != nil {
+		return res, err
+	}
 
 	restoreStart := time.Now()
 	st, err := hl1NewReplayStack(scratch, c.GovernanceAuthorities, c.AuthorizedBlockProducers, c.Transition, log)
@@ -359,6 +362,44 @@ func snapshotVerifyDir(dir, scratch string, c snapshotConsensus, pinned *config.
 		}
 	}
 	return res, nil
+}
+
+// snapshotRequirePlainNames refuses state files whose names could be read as
+// part of another entry. The state root is all that ties these files to the
+// checkpoint, and it writes the accounts as "address:balance:nonce;" and an
+// enrollment as fields split by a NUL byte. An address holding ':' or ';', or
+// any text holding a NUL, could stand for two entries under the same root. No
+// wallet address holds either; a PULSE escrow account holds one ':' between two
+// wallet addresses, which can be read in one way only.
+func snapshotRequirePlainNames(accountsPath, enrollmentPath string) error {
+	data, err := os.ReadFile(accountsPath)
+	if err != nil {
+		return fmt.Errorf("accounts: %w", err)
+	}
+	var accounts []chain.Account
+	if err := json.Unmarshal(data, &accounts); err != nil {
+		return fmt.Errorf("accounts: %w", err)
+	}
+	for _, a := range accounts {
+		if _, _, escrow := chain.ParsePulseEscrow(a.Address); escrow {
+			continue
+		}
+		if strings.ContainsAny(a.Address, ":;\x00\n") {
+			return fmt.Errorf("accounts: the address %.80q is not a plain name: this snapshot is refused", a.Address)
+		}
+	}
+	data, err = os.ReadFile(enrollmentPath)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("enrollment: %w", err)
+	}
+	// JSON can hold a NUL only as this escape.
+	if bytes.Contains(data, []byte(`\u0000`)) {
+		return errors.New("enrollment: a text holds a NUL byte: this snapshot is refused")
+	}
+	return nil
 }
 
 // snapshotAuthorizeTip requires the checkpoint block to be signed, the

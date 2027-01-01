@@ -380,7 +380,7 @@ func (h *Handlers) QSDMTaskRouteHandler(w http.ResponseWriter, r *http.Request) 
 				writeJSONResponse(w, http.StatusOK, QSDMTaskStateResponse{
 					Runtime:    registry.Runtime,
 					Configured: configured,
-					Source:     path,
+					Source:     taskActionLogSourceLabel(path),
 					StateRoot:  store.StateRoot(),
 					Task:       state,
 				})
@@ -417,7 +417,7 @@ func (h *Handlers) QSDMTaskRouteHandler(w http.ResponseWriter, r *http.Request) 
 		writeJSONResponse(w, http.StatusOK, QSDMTaskStateResponse{
 			Runtime:    registry.Runtime,
 			Configured: configured,
-			Source:     path,
+			Source:     taskActionLogSourceLabel(path),
 			StateRoot:  store.StateRoot(),
 			Task:       state,
 		})

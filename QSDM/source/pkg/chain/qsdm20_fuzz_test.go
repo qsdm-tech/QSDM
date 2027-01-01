@@ -252,7 +252,7 @@ func FuzzVerifyQSDM20Tx(f *testing.F) {
 			}
 			return
 		case feeDust < QSDM20MinFeeDust:
-			if !errors.Is(err, ErrQSDM20Field) {
+			if !errors.Is(err, ErrQSDM20FeeBelowFloor) {
 				t.Fatalf("a fee of %d dust gave %v", feeDust, err)
 			}
 			return

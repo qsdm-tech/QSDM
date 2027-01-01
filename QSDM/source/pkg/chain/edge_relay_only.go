@@ -143,6 +143,11 @@ func (bp *BlockProducer) CheckEdgeRelayOnlyAdmission(tx *mempool.Tx) error {
 		reservedTaskCatalogAdmissionRejected.Add(1)
 		return err
 	}
+	// No action on a task the chain does not hold, and a limit on the tasks one
+	// wallet registers (task_admission.go).
+	if err := bp.checkTaskHeldAdmission(action); err != nil {
+		return err
+	}
 	// A Relay settlement envelope for a task that is not a built-in resource
 	// task is refused at once (relay_settlement_scope.go).
 	if err := checkRelaySettlementScopeAdmission(action); err != nil {

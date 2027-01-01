@@ -282,6 +282,10 @@ func TestTaskCatalog_ApplyEconomicTxChargesOnlyFee(t *testing.T) {
 
 func TestReservedTaskCatalogIDs(t *testing.T) {
 	const squatter = "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+	// Hive knows this one without a manifest on the chain.
+	if _, ok := reservedTaskCatalogIDs["qsdm-system-pool-miner"]; !ok {
+		t.Error("qsdm-system-pool-miner is not reserved")
+	}
 	for taskID := range reservedTaskCatalogIDs {
 		store := NewTaskStateStore()
 		squat := testCatalogAction(t, "squat-"+taskID, TaskActionCatalogRegister, taskID, squatter, 1, 1)

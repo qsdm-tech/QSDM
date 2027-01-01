@@ -49,19 +49,14 @@ type BFTGossipIngress struct {
 	authExec *chain.BFTExecutor
 	rep      *ReputationTracker
 
-	mu          sync.Mutex
-	seenIDs     map[string]time.Time
-	maxSeen     int
-	seenTTL     time.Duration
-	window      time.Duration
-	maxPerPeer  int
-	peerBuckets map[string][]time.Time
+	mu   sync.Mutex
+	gate *ingressGate // guarded by mu
 
-	statIngressOK     atomic.Uint64
-	statDedupe        atomic.Uint64
-	statRateLimited   atomic.Uint64
-	statRejectedWire  atomic.Uint64
-	statApplyErrors   atomic.Uint64
+	statIngressOK    atomic.Uint64
+	statDedupe       atomic.Uint64
+	statRateLimited  atomic.Uint64
+	statRejectedWire atomic.Uint64
+	statApplyErrors  atomic.Uint64
 }
 
 // Stats returns ingress counters since process start.
@@ -93,15 +88,9 @@ func NewBFTGossipIngress(cfg BFTGossipConfig, exec *chain.BFTExecutor) *BFTGossi
 		cfg.MaxPerWindow = 256
 	}
 	return &BFTGossipIngress{
-		exec:        exec,
-		authExec:    exec,
-		rep:         nil,
-		seenIDs:     make(map[string]time.Time),
-		maxSeen:     cfg.MaxSeenEntries,
-		seenTTL:     cfg.SeenEntryTTL,
-		window:      cfg.RateWindow,
-		maxPerPeer:  cfg.MaxPerWindow,
-		peerBuckets: make(map[string][]time.Time),
+		exec:     exec,
+		authExec: exec,
+		gate:     newIngressGate(cfg.MaxSeenEntries, cfg.SeenEntryTTL, cfg.RateWindow, cfg.MaxPerWindow),
 	}
 }
 
@@ -158,19 +147,17 @@ func (g *BFTGossipIngress) HandlePeerMessage(peerID string, payload []byte) erro
 	now := time.Now()
 
 	g.mu.Lock()
-	g.pruneSeenLocked(now)
-	if _, dup := g.seenIDs[id]; dup {
+	if g.gate.handled(id, now) {
 		g.mu.Unlock()
 		g.statDedupe.Add(1)
 		return fmt.Errorf("duplicate bft gossip")
 	}
-	if !g.allowPeerLocked(peerID, now) {
+	if !g.gate.allow(peerID, now) {
 		g.mu.Unlock()
 		g.statRateLimited.Add(1)
 		return fmt.Errorf("bft gossip rate limited for peer %s", peerID)
 	}
-	g.seenIDs[id] = now
-	g.evictSeenIfNeededLocked()
+	g.gate.mark(id, now)
 	g.mu.Unlock()
 
 	if g.exec != nil {
@@ -193,65 +180,4 @@ func (g *BFTGossipIngress) HandlePeerMessage(peerID string, payload []byte) erro
 	}
 	g.statIngressOK.Add(1)
 	return nil
-}
-
-func (g *BFTGossipIngress) pruneSeenLocked(now time.Time) {
-	cutoff := now.Add(-g.seenTTL)
-	for id, t := range g.seenIDs {
-		if t.Before(cutoff) {
-			delete(g.seenIDs, id)
-		}
-	}
-	winStart := now.Add(-g.window)
-	for peer, times := range g.peerBuckets {
-		kept := times[:0]
-		for _, ts := range times {
-			if !ts.Before(winStart) {
-				kept = append(kept, ts)
-			}
-		}
-		if len(kept) == 0 {
-			delete(g.peerBuckets, peer)
-		} else {
-			g.peerBuckets[peer] = kept
-		}
-	}
-}
-
-func (g *BFTGossipIngress) allowPeerLocked(peerID string, now time.Time) bool {
-	if g.maxPerPeer <= 0 {
-		return true
-	}
-	winStart := now.Add(-g.window)
-	bucket := g.peerBuckets[peerID]
-	n := 0
-	for _, ts := range bucket {
-		if !ts.Before(winStart) {
-			n++
-		}
-	}
-	if n >= g.maxPerPeer {
-		return false
-	}
-	g.peerBuckets[peerID] = append(bucket, now)
-	return true
-}
-
-func (g *BFTGossipIngress) evictSeenIfNeededLocked() {
-	for len(g.seenIDs) > g.maxSeen {
-		var oldestID string
-		var oldest time.Time
-		first := true
-		for id, t := range g.seenIDs {
-			if first || t.Before(oldest) {
-				first = false
-				oldest = t
-				oldestID = id
-			}
-		}
-		if oldestID == "" {
-			return
-		}
-		delete(g.seenIDs, oldestID)
-	}
 }

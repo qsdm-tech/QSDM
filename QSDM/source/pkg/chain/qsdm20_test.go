@@ -586,7 +586,7 @@ func TestQSDM20MinFee(t *testing.T) {
 			if (err == nil) != tc.ok {
 				t.Errorf("fee %d dust, %s: err = %v, want accepted = %v", tc.dust, name, err, tc.ok)
 			}
-			if err != nil && !strings.Contains(err.Error(), "100 dust minimum") {
+			if err != nil && !strings.Contains(err.Error(), "the floor is 100 dust") {
 				t.Errorf("fee %d dust, %s: %v does not name the minimum", tc.dust, name, err)
 			}
 		}

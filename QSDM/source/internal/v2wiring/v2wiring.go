@@ -362,12 +362,12 @@ type Wired struct {
 	TaskState       *chain.TaskStateStore
 	StreamState     *chain.StreamStateStore
 	RecoveryState   *chain.RecoveryCapsuleStateStore
-	// QSDM20State is the QSDM-20 token state (qsdm/token/v1). It stays
-	// empty while no activation height is set.
-	QSDM20State *chain.QSDM20StateStore
 	// PulseState is the PULSE pool settlement state; it stays empty until the
 	// PULSE rule is active (pulse_activation_height).
 	PulseState *chain.PulseStateStore
+	// QSDM20State is the QSDM-20 token state (qsdm/token/v1). It stays
+	// empty while no activation height is set.
+	QSDM20State *chain.QSDM20StateStore
 
 	// RecentRejections is the bounded ring of §4.6 attestation
 	// rejections (arch-spoof / hashrate-band / cc-cert-subject).
@@ -415,15 +415,21 @@ func Wire(cfg Config) (*Wired, error) {
 	aware.SetStreamStateStore(streamState)
 	recoveryState := chain.NewRecoveryCapsuleStateStore()
 	aware.SetRecoveryCapsuleStateStore(recoveryState)
-	qsdm20State := chain.NewQSDM20StateStore()
-	aware.SetQSDM20StateStore(qsdm20State)
 	pulseState := chain.NewPulseStateStore()
 	aware.SetPulseStateStore(pulseState)
-	// The QSDM-20 admission layer judges the activation height at the next
+	qsdm20State := chain.NewQSDM20StateStore()
+	aware.SetQSDM20StateStore(qsdm20State)
+	// The QSDM-20 admission layers judge the activation height at the next
 	// block, read from this applier's height source once AttachToProducer
-	// installs it. ReinstallAdmissionGate receives only the pool, so the
-	// source is kept per pool.
-	qsdm20AdmissionHeights.Store(cfg.Pool, aware.NextBlockHeight)
+	// installs it, and the name rule reads this applier's token store.
+	// ReinstallAdmissionGate receives only the pool, so both are kept per
+	// pool.
+	qsdm20AdmissionHeights.Store(cfg.Pool, qsdm20AdmissionSource{next: aware.NextBlockHeight, tokens: aware.QSDM20StateStore})
+	// The QSDM-20 name rule's pool half (chain/qsdm20_names.go): from the
+	// activation height a create is refused while one whose symbol or name
+	// looks the same is waiting. Not part of the admission checker, so
+	// ReinstallAdmissionGate keeps it.
+	cfg.Pool.SetConflictKeys(chain.QSDM20NameConflictKeys(aware.NextBlockHeight))
 
 	// Slasher arm. Build the production dispatcher with the
 	// real registry, all three verifiers wired (forgedattest,
@@ -643,14 +649,16 @@ func Wire(cfg Config) (*Wired, error) {
 		monitoring.NewEnrollmentInMemoryStateProvider(state),
 	)
 
-	// Mempool admission. Two stateless layers stacked on top of
-	// the operator-supplied base predicate:
+	// Mempool admission layers wrap the operator-supplied base predicate:
 	//
 	//   - slashing.AdmissionChecker  (slash txs)
 	//   - enrollment.AdmissionChecker (enroll/unenroll txs)
 	//   - chain.StreamAdmissionChecker (CELL stream signatures)
 	//   - chain.PulseAdmissionChecker (PULSE join/leave/settle/reclaim)
 	//   - chain.RecoveryCapsuleAdmissionChecker (legacy-wallet recovery)
+	//   - chain.QSDM20NameAdmissionChecker (QSDM-20 creates: the name rule
+	//                                    against the token state, after the
+	//                                    layer below)
 	//   - chain.QSDM20AdmissionChecker  (QSDM-20 tokens: activation height,
 	//                                    shape and signature)
 	//   - cfg.BaseAdmit                (everything else: POL/BFT)
@@ -668,7 +676,8 @@ func Wire(cfg Config) (*Wired, error) {
 					chain.StreamAdmissionChecker(
 						chain.PulseAdmissionChecker(
 							chain.RecoveryCapsuleAdmissionChecker(
-								chain.QSDM20AdmissionChecker(aware.NextBlockHeight, cfg.BaseAdmit))))))))
+								chain.QSDM20NameAdmissionChecker(aware.NextBlockHeight, aware.QSDM20StateStore,
+									chain.QSDM20AdmissionChecker(aware.NextBlockHeight, cfg.BaseAdmit)))))))))
 
 	// HTTP handler hookup. All four mining endpoints
 	//
@@ -693,8 +702,8 @@ func Wire(cfg Config) (*Wired, error) {
 	api.SetStreamStateProvider(streamState)
 	api.SetRecoveryCapsuleMempool(cfg.Pool)
 	api.SetRecoveryCapsuleStateProvider(recoveryState)
-	api.SetQSDM20Mempool(cfg.Pool)
 	api.SetPulseMempool(cfg.Pool)
+	api.SetQSDM20Mempool(cfg.Pool)
 	api.SetQSDM20StateProvider(qsdm20State)
 	api.SetQSDM20TxChecker(aware)
 	api.SetEnrollmentRegistry(state)
@@ -787,8 +796,8 @@ func Wire(cfg Config) (*Wired, error) {
 		TaskState:        taskState,
 		StreamState:      streamState,
 		RecoveryState:    recoveryState,
-		QSDM20State:      qsdm20State,
 		PulseState:       pulseState,
+		QSDM20State:      qsdm20State,
 		RecentRejections: rejectionStore,
 		SealedBlockHook:  hook,
 	}, nil
@@ -1049,37 +1058,61 @@ func (a governanceProviderAdapter) SnapshotGovernanceParams() api.GovernancePara
 // polFollower + liveBFT, both built later in the same boot
 // path).
 func ReinstallAdmissionGate(pool *mempool.Mempool, prev func(*mempool.Tx) error) {
+	ReinstallAdmissionGateBehind(pool, nil, prev)
+}
+
+// ReinstallAdmissionGateBehind is ReinstallAdmissionGate with a check in front
+// of the whole stack. first sees every transaction, also the families whose
+// own layer below answers without calling the next one; nil is no check.
+func ReinstallAdmissionGateBehind(pool *mempool.Mempool, first, prev func(*mempool.Tx) error) {
 	if pool == nil {
 		return
 	}
-	// Mirror Wire()'s stack: gov > slashing > enrollment > streams > recovery > QSDM-20 > prev.
+	// Mirror Wire()'s stack: gov > slashing > enrollment > streams > PULSE > recovery > QSDM-20 names > QSDM-20 > prev.
+	//
+	// The QSDM-20 layers read the next block height, and the name rule the
+	// token store, from the applier Wire built for this pool. A pool Wire
+	// never saw has no height source, and the layers then refuse every
+	// token transaction once an activation height is set (fail closed);
+	// with none set they refuse them anyway.
+	var src qsdm20AdmissionSource
+	if v, ok := qsdm20AdmissionHeights.Load(pool); ok {
+		src, _ = v.(qsdm20AdmissionSource)
+	}
 	// Each layer only intercepts its own ContractID, so the
 	// order is structurally safe but kept stable for
 	// readability and ease of comparison with Wire().
-	//
-	// The QSDM-20 layer reads the next block height from the applier
-	// Wire built for this pool. A pool Wire never saw has no height
-	// source, and the layer then refuses every token transaction once an
-	// activation height is set (fail closed); with none set it refuses
-	// them anyway.
-	var qsdm20Height func() (uint64, bool)
-	if v, ok := qsdm20AdmissionHeights.Load(pool); ok {
-		qsdm20Height, _ = v.(func() (uint64, bool))
+	stack := chainparams.AdmissionChecker(
+		slashing.AdmissionChecker(
+			enrollment.AdmissionChecker(
+				chain.StreamAdmissionChecker(
+					chain.PulseAdmissionChecker(
+						chain.RecoveryCapsuleAdmissionChecker(
+							chain.QSDM20NameAdmissionChecker(src.next, src.tokens,
+								chain.QSDM20AdmissionChecker(src.next, prev))))))))
+	if first == nil {
+		pool.SetAdmissionChecker(stack)
+		return
 	}
-	pool.SetAdmissionChecker(
-		chainparams.AdmissionChecker(
-			slashing.AdmissionChecker(
-				enrollment.AdmissionChecker(
-					chain.StreamAdmissionChecker(
-						chain.PulseAdmissionChecker(
-							chain.RecoveryCapsuleAdmissionChecker(
-								chain.QSDM20AdmissionChecker(qsdm20Height, prev))))))))
+	pool.SetAdmissionChecker(func(tx *mempool.Tx) error {
+		if err := first(tx); err != nil {
+			return err
+		}
+		return stack(tx)
+	})
 }
 
-// qsdm20AdmissionHeights maps each pool Wire configured to the next-block
-// height source of the applier it built (*mempool.Mempool ->
-// func() (uint64, bool)), so ReinstallAdmissionGate can rebuild the QSDM-20
-// admission layer with the same source.
+// qsdm20AdmissionSource is what the QSDM-20 admission layers read from the
+// applier Wire built: the next block's height and the token store.
+type qsdm20AdmissionSource struct {
+	next   func() (uint64, bool)
+	tokens func() *chain.QSDM20StateStore
+}
+
+// qsdm20AdmissionHeights maps each pool Wire configured to the
+// qsdm20AdmissionSource of the applier it built (*mempool.Mempool ->
+// qsdm20AdmissionSource), so ReinstallAdmissionGate can rebuild the QSDM-20
+// admission layers with the same sources.
 var qsdm20AdmissionHeights sync.Map
 
 // AttachToProducer wires the post-construction half of the
@@ -1108,5 +1141,9 @@ func (w *Wired) AttachToProducer(bp *chain.BlockProducer) {
 	if w.PulseState != nil {
 		api.SetPulseStateProvider(w.PulseState, bp.TipHeight)
 		chain.SetPulseAdmissionState(w.PulseState, func() uint64 { return bp.TipHeight() + 1 })
+		// The PULSE join policy: only an owner with an active miner enrollment can join (mempool only).
+		if w.EnrollmentState != nil {
+			chain.SetPulseAdmissionEnrollment(w.EnrollmentState.OwnsActiveEnrollment)
+		}
 	}
 }

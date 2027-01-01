@@ -60,15 +60,17 @@ const (
 	// sender signed and cannot be changed by whoever relays the transaction.
 	QSDM20TxIDPrefix = "qsdm20-"
 
-	// QSDM20MinFeeDust is the lowest fee a token transaction may pay, in dust
-	// (QSDM_20.md, "Fee"): the floor a relayed CELL transfer pays. A lower fee
-	// is refused by the submit API, at admission and in a block.
-	QSDM20MinFeeDust uint64 = 100
-
 	// Field rules (QSDM_20.md, "Field rules").
 	qsdm20MaxSymbolLen = 12
 	qsdm20MaxNameLen   = 48
 	qsdm20MaxDecimals  = 18
+
+	// QSDM20MinFeeDust is the smallest fee a token transaction may carry:
+	// the CELL transfer floor TransferMinFeeCell (0.000001 CELL) in dust.
+	// It is a consensus rule from the activation height (admission, the
+	// block transaction rules and the token applier); below that height no
+	// token rule runs, so nothing changes there.
+	QSDM20MinFeeDust uint64 = TransferMinFeeCell * 100_000_000
 
 	// Domains of the three length-prefixed encodings.
 	qsdm20IDDomain    = "qsdm/token/v1/id"
@@ -104,6 +106,9 @@ var (
 	ErrQSDM20OverMintLimit     = errors.New("chain: amount is over the token's mint_limit")
 	ErrQSDM20OverMaxSupply     = errors.New("chain: the mint would pass the token's max_supply")
 	ErrQSDM20InsufficientUnits = errors.New("chain: not enough token units")
+	// ErrQSDM20FeeBelowFloor refuses a token transaction whose fee is below
+	// QSDM20MinFeeDust.
+	ErrQSDM20FeeBelowFloor = errors.New("chain: QSDM-20 fee is below the transfer fee floor")
 )
 
 var qsdm20ActivationHeight atomic.Uint64
@@ -475,10 +480,15 @@ func qsdm20FeeDust(fee float64) (uint64, error) {
 	return d, nil
 }
 
-// checkQSDM20MinFee refuses a fee below QSDM20MinFeeDust.
-func checkQSDM20MinFee(feeDust uint64) error {
+// checkQSDM20MinFee applies the fee floor to a token transaction's fee (CELL).
+// The token rules call it only from the activation height.
+func checkQSDM20MinFee(fee float64) error {
+	feeDust, err := qsdm20FeeDust(fee)
+	if err != nil {
+		return err
+	}
 	if feeDust < QSDM20MinFeeDust {
-		return qsdm20FieldError("fee of %d dust is below the %d dust minimum", feeDust, QSDM20MinFeeDust)
+		return fmt.Errorf("%w: %d dust, the floor is %d dust (%v CELL)", ErrQSDM20FeeBelowFloor, feeDust, QSDM20MinFeeDust, TransferMinFeeCell)
 	}
 	return nil
 }
@@ -502,9 +512,6 @@ func decodeQSDM20Tx(tx *mempool.Tx) (QSDM20Action, []byte, error) {
 	if err != nil {
 		return QSDM20Action{}, nil, err
 	}
-	if err := checkQSDM20MinFee(feeDust); err != nil {
-		return QSDM20Action{}, nil, err
-	}
 	a, err := DecodeQSDM20Payload(tx.Payload)
 	if err != nil {
 		return QSDM20Action{}, nil, err
@@ -524,11 +531,14 @@ func DecodeQSDM20Tx(tx *mempool.Tx) (QSDM20Action, error) {
 }
 
 // VerifyQSDM20Tx performs every stateless check of a token transaction:
-// DecodeQSDM20Tx and the ML-DSA-87 signature by the sender's key. It is run
-// at admission and again whenever a transaction is applied.
+// DecodeQSDM20Tx, the fee floor and the ML-DSA-87 signature by the sender's
+// key. It is run at admission and again whenever a transaction is applied.
 func VerifyQSDM20Tx(tx *mempool.Tx) (QSDM20Action, error) {
 	a, digest, err := decodeQSDM20Tx(tx)
 	if err != nil {
+		return QSDM20Action{}, err
+	}
+	if err := checkQSDM20MinFee(tx.Fee); err != nil {
 		return QSDM20Action{}, err
 	}
 	if err := verifyQSDM20Signature(tx.Sender, tx.PublicKey, tx.Signature, digest); err != nil {
@@ -608,6 +618,9 @@ func QSDM20AdmissionChecker(nextHeight func() (uint64, bool), next func(*mempool
 			return fmt.Errorf("qsdm-20 admit: %w", err)
 		}
 		if _, err := VerifyQSDM20Tx(tx); err != nil {
+			return fmt.Errorf("qsdm-20 admit: %w", err)
+		}
+		if err := checkQSDM20MinFee(tx.Fee); err != nil {
 			return fmt.Errorf("qsdm-20 admit: %w", err)
 		}
 		return nil

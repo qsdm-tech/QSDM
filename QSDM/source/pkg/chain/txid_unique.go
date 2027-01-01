@@ -10,12 +10,15 @@ package chain
 // Four layers now keep IDs unique:
 //
 //   - admission: the producer's signed task route admits an action only when no
-//     receipt and no other pending transaction holds its ID
+//     receipt and no other pending transaction holds its ID, and the ID does
+//     not use a prefix reserved for the block driver's rewards and heartbeats
 //     (taskActionSubmitter.Add, serialized with the block lifecycle like the
 //     wallet route);
-//   - production: ProduceBlock and ProduceBlockWithReceipts drop a drained
-//     transaction whose ID already has a committed receipt, or a failed one of
-//     another contract, without writing any receipt for it;
+//   - production: ProduceBlock, ProduceBlockLead and ProduceBlockWithReceipts
+//     drop a pending transaction whose ID already has a committed receipt, or
+//     a failed one of another contract, without writing any receipt for it;
+//     ProduceBlockLead drops the same way one that carries the ID of a lead
+//     (block driver) transaction;
 //   - receipts: a stored receipt is replaced only when it is a failed receipt
 //     and the new one is for the same contract (a failed transaction resubmitted
 //     and now applied); a committed receipt is final;
@@ -30,6 +33,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"strings"
 	"sync"
 	"sync/atomic"
 
@@ -168,6 +172,15 @@ func (s *taskActionSubmitter) Add(tx *mempool.Tx) error {
 	}
 	if tx.ContractID != TaskContractID {
 		return fmt.Errorf("chain: task action admission requires contract_id %q", TaskContractID)
+	}
+	// The block driver's reward and heartbeat IDs are reserved here as on the
+	// wallet route: a task action holding one would leave a receipt under an ID
+	// the block driver needs.
+	for _, prefix := range reservedWalletTransferIDPrefixes {
+		if strings.HasPrefix(tx.ID, prefix) {
+			txIDStats.admissionRefused.Add(1)
+			return fmt.Errorf("%w: %q uses the reserved prefix %q", ErrTxIDTaken, tx.ID, prefix)
+		}
 	}
 	bp := s.producer
 	bp.sealLifecycleMu.Lock()

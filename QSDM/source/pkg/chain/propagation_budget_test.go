@@ -267,3 +267,30 @@ func TestBlockPropagator_SeenSetEvictsOldestPastCap(t *testing.T) {
 		t.Fatalf("SeenCount = %d after re-adding h1, want 3", got)
 	}
 }
+
+// Requests that cannot be read cost only their sender, and give a sender no
+// place in the peer table.
+func TestBlockPropagator_UnreadableRequestsSpendNoSharedBudget(t *testing.T) {
+	block := makeBlock(3)
+	block.Hash = computeBlockHash(block)
+	bp, sub := budgetTestPropagator(t, func(from, to uint64, limit int) []*Block { return []*Block{block} })
+	bad := BlockP2PMessage{Kind: BlockMessageRequest, Payload: json.RawMessage(`{"from":"x"}`), OriginNode: "remote"}
+	for i := 0; i < 5*blockResponseGlobalBurst; i++ {
+		bp.handleMessageFrom(bad, "bad-a")
+		bp.handleMessageFrom(bad, "bad-b")
+	}
+	if n := len(bp.budget.peers); n != 0 {
+		t.Fatalf("%d senders of unreadable requests are in the peer table", n)
+	}
+	bp.handleMessageFrom(blockRequestMsg(t, 3, 3), "honest")
+	if got := countResponses(t, sub, 1); got != 1 {
+		t.Fatalf("the honest peer got %d responses, want 1", got)
+	}
+	for i := 0; i < blockResponsePeerBurst; i++ {
+		bp.handleMessageFrom(bad, "honest")
+	}
+	bp.handleMessageFrom(blockRequestMsg(t, 3, 3), "honest")
+	if got := countResponses(t, sub, 0); got != 0 {
+		t.Fatalf("a peer that spent its own budget on unreadable requests got %d responses, want 0", got)
+	}
+}

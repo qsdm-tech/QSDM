@@ -1103,8 +1103,9 @@ func TestKnownSafeMessagesMatchChainSource(t *testing.T) {
 
 // TestTick_FailingSignerIsPostApply: SignBlock fails after the
 // live apply, so the fingerprint moved. The driver must call
-// FailStop(86), leave its txs in the pool and its IDs in flight,
-// not resync the nonce, and never tick again.
+// FailStop(86), leave its IDs in flight, not resync the nonce,
+// and never tick again. Its txs were handed to ProduceBlockLead
+// and never entered the pool, so the pool stays empty.
 func TestTick_FailingSignerIsPostApply(t *testing.T) {
 	for _, payouts := range []bool{true, false} {
 		t.Run(fmt.Sprintf("payouts=%v", payouts), func(t *testing.T) {
@@ -1137,17 +1138,18 @@ func TestTick_FailingSignerIsPostApply(t *testing.T) {
 			if h.bp.HasTip() {
 				t.Error("a block was appended")
 			}
-			// No Pool.Remove: ProduceBlock restored the batch and it stays.
-			if got := h.pool.Size(); got != 1 {
-				t.Errorf("pool size %d, want 1 (own tx not removed)", got)
+			// The lead never enters the pool, so there is nothing to
+			// remove or to leave behind.
+			if got := h.pool.Size(); got != 0 {
+				t.Errorf("pool size %d, want 0 (the lead is never pooled)", got)
 			}
 			if payouts {
 				bound := h.ledger.boundTxs()
 				if len(bound) != 1 {
 					t.Fatalf("bound txs %d, want 1", len(bound))
 				}
-				if _, ok := h.pool.Get(bound[0].ID); !ok {
-					t.Error("reward tx was removed from the pool")
+				if _, ok := h.pool.Get(bound[0].ID); ok {
+					t.Error("reward tx entered the pool")
 				}
 				assertCounts(t, h.ledger, ledgerCounts{inflight: 2})
 				if _, _, requeues := h.ledger.calls(); requeues != 0 {
@@ -1162,13 +1164,13 @@ func TestTick_FailingSignerIsPostApply(t *testing.T) {
 				t.Error("driver not halted")
 			}
 
-			// No further tick: nothing is taken, added or sealed.
+			// No further tick: nothing is taken or sealed.
 			h.d.tick()
 			if got := len(h.failStop.snapshot()); got != 1 {
 				t.Errorf("FailStop calls %d after a further tick, want 1", got)
 			}
-			if got := h.pool.Size(); got != 1 {
-				t.Errorf("pool size %d after a further tick, want 1", got)
+			if got := h.pool.Size(); got != 0 {
+				t.Errorf("pool size %d after a further tick, want 0", got)
 			}
 			if payouts {
 				if takes, _, _ := h.ledger.calls(); takes != 1 {
@@ -1202,10 +1204,13 @@ func TestRun_PostApplyStopsLoop(t *testing.T) {
 	}
 }
 
-// Known SAFE errors: the own txs leave the pool, the IDs return
-// to pending, the nonce is resynced, and nothing freezes or
-// fail-stops. The seal guard, a bad nonce and an empty pool are
-// the §7 cases; the transition refusal is another known error.
+// Known SAFE errors: the own txs are not in the pool, the IDs
+// return to pending, the nonce is resynced, and nothing freezes
+// or fail-stops. The seal guard and a bad nonce are the §7
+// cases; the transition refusal is another known error. The
+// former "empty pool" case is gone (the lead never enters the
+// pool); a lead whose IDs receipts already own now empties the
+// block instead ("no transactions to include").
 func TestTick_SafeErrorsReleaseWithoutFreeze(t *testing.T) {
 	cases := []struct {
 		name  string
@@ -1237,14 +1242,27 @@ func TestTick_SafeErrorsReleaseWithoutFreeze(t *testing.T) {
 			clear: func(h *harness) { h.ledger.onPreSeal = nil },
 		},
 		{
-			name: "empty pool",
+			// The reward's ID already belongs to a committed receipt
+			// of another contract (one planted before i8: SPEC §7
+			// item 2). ProduceBlockLead drops the whole lead, the
+			// pool is empty, and "no transactions to include" is a
+			// known SAFE error. Once the receipt is gone the reward
+			// is paid.
+			name: "lead ID owned by a receipt",
 			setup: func(t *testing.T, h *harness) {
-				h.bp.SetSealGuard(func() error {
-					h.pool.Drain(1 << 20)
-					return nil
-				})
+				rs := chain.NewReceiptStore()
+				h.bp.SetAppendReceiptStore(rs)
+				h.ledger.onPreSeal = func() {
+					for _, tx := range h.ledger.boundTxs() {
+						rs.Store(&chain.TxReceipt{TxID: tx.ID, ContractID: chain.TaskContractID, BlockHeight: 1,
+							BlockHash: "planted", Status: chain.ReceiptSuccess})
+					}
+				}
 			},
-			clear: func(h *harness) { h.bp.SetSealGuard(nil) },
+			clear: func(h *harness) {
+				h.ledger.onPreSeal = nil
+				h.bp.SetAppendReceiptStore(chain.NewReceiptStore())
+			},
 		},
 		{
 			name: "transition checkpoint",
@@ -1511,11 +1529,12 @@ func TestTick_AdmissionStoppedStillPays(t *testing.T) {
 
 // ---- pool ------------------------------------------------------------------
 
-// A SUCCESS block that does not include an own reward tx: the
-// tx must leave the pool before its IDs are released, or it
-// could be sealed later next to its replacement (d7 requeued
-// without Pool.Remove).
-func TestTick_NonIncludedOwnTxRemovedAndReleased(t *testing.T) {
+// The payouts lead the block whatever the pool holds: with one
+// tx per block and a fee-paying foreign tx pending, the block
+// is alice's reward (on 89e8892 it was the foreign tx). The
+// lead is cut to MaxTxPerBlock, so bob's reward is left out:
+// his ID is released and paid by the next tick, exactly once.
+func TestTick_PayoutsLeadAgainstFeesAndReleaseOverflow(t *testing.T) {
 	h := newHarness(t, true, func(c *Config) {
 		c.Producer = chain.NewBlockProducer(c.Pool, c.Accounts, chain.ProducerConfig{MaxTxPerBlock: 1, ProducerID: "node-0"})
 	})
@@ -1523,62 +1542,136 @@ func TestTick_NonIncludedOwnTxRemovedAndReleased(t *testing.T) {
 	if err := h.pool.Add(&mempool.Tx{ID: "foreign-1", Sender: "qsdm1payer", Recipient: "qsdm1payee", Amount: 1, Fee: 0.5}); err != nil {
 		t.Fatalf("foreign tx: %v", err)
 	}
-	h.ledger.add(t, "qsdm1alice", 2)
+	h.ledger.add(t, "qsdm1alice", 1)
+	h.ledger.add(t, "qsdm1bob", 1)
 	h.d.tick()
 
 	blk := h.tip(t)
-	if len(blk.Transactions) != 1 || blk.Transactions[0].ID != "foreign-1" {
-		t.Fatalf("block txs = %+v, want only the higher-fee foreign tx", blk.Transactions)
+	if len(blk.Transactions) != 1 || blk.Transactions[0].ContractID != chain.MiningRewardContractID ||
+		blk.Transactions[0].Recipient != "qsdm1alice" {
+		t.Fatalf("block txs = %+v, want only alice's reward", blk.Transactions)
 	}
-	if got := h.pool.Size(); got != 0 {
-		t.Fatalf("pool size %d, want 0: the non-included reward tx must be removed", got)
+	if got := h.pool.Size(); got != 1 {
+		t.Fatalf("pool size %d, want 1 (the foreign tx, still pending)", got)
 	}
-	assertCounts(t, h.ledger, ledgerCounts{pending: 2})
-	if balanceOf(h, "qsdm1alice") != 0 {
-		t.Fatal("alice paid by a block that did not include her tx")
+	if _, ok := h.pool.Get("foreign-1"); !ok {
+		t.Fatal("the foreign tx left the pool")
 	}
-	if s := h.d.Stats(); s.BlocksSealed != 1 || s.ProofsPaid != 0 || s.EmittedDust != 0 {
+	if balanceOf(h, "qsdm1alice") != 0.5 || balanceOf(h, "qsdm1bob") != 0 {
+		t.Fatalf("balances alice %v bob %v, want 0.5 and 0", balanceOf(h, "qsdm1alice"), balanceOf(h, "qsdm1bob"))
+	}
+	assertCounts(t, h.ledger, ledgerCounts{pending: 1, paid: 1})
+	if s := h.d.Stats(); s.BlocksSealed != 1 || s.ProofsPaid != 1 {
 		t.Fatalf("stats %+v", s)
 	}
 	h.noFreeze(t)
 	h.noFailStop(t)
 
-	// The released IDs are paid by the next tick, exactly once.
+	// bob's released ID is paid by the next tick, exactly once.
 	h.d.tick()
+	blk = h.tip(t)
+	if len(blk.Transactions) != 1 || blk.Transactions[0].Recipient != "qsdm1bob" {
+		t.Fatalf("second block txs = %+v, want only bob's reward", blk.Transactions)
+	}
 	assertCounts(t, h.ledger, ledgerCounts{paid: 2})
-	if balanceOf(h, "qsdm1alice") != 1.0 {
-		t.Fatalf("alice balance %v, want 1.0", balanceOf(h, "qsdm1alice"))
+	if balanceOf(h, "qsdm1bob") != 1.0 {
+		t.Fatalf("bob balance %v, want 1.0", balanceOf(h, "qsdm1bob"))
 	}
-	if got := h.pool.Size(); got != 0 {
-		t.Fatalf("pool size %d, want 0", got)
+	if s := h.d.Stats(); s.BlocksSealed != 2 || s.ProofsPaid != 2 || s.BlocksFailed != 0 {
+		t.Fatalf("stats %+v", s)
 	}
+	h.noFreeze(t)
+	h.noFailStop(t)
 }
 
-func TestTick_PoolAddFailureReleases(t *testing.T) {
+// The driver's txs never pass the pool's admission checker: one
+// that refuses everything does not stop the payouts (on 89e8892
+// nothing sealed).
+func TestTick_DriverTxsBypassPoolAdmission(t *testing.T) {
 	h := newHarness(t, true)
+	var calls atomic.Int32
 	h.pool.SetAdmissionChecker(func(tx *mempool.Tx) error {
-		if tx.Recipient == "qsdm1bob" {
-			return errors.New("admission refused")
-		}
-		return nil
+		calls.Add(1)
+		return errors.New("admission refused")
 	})
 	h.ledger.add(t, "qsdm1alice", 1)
 	h.ledger.add(t, "qsdm1bob", 1)
 	h.d.tick()
-	if h.bp.HasTip() {
-		t.Fatal("sealed after a Pool.Add failure")
+	blk := h.tip(t)
+	if len(blk.Transactions) != 2 {
+		t.Fatalf("block txs = %+v, want both rewards", blk.Transactions)
 	}
-	if got := h.pool.Size(); got != 0 {
-		t.Fatalf("pool size %d, want 0 (alice's admitted tx removed)", got)
+	if balanceOf(h, "qsdm1alice") != 0.5 || balanceOf(h, "qsdm1bob") != 0.5 {
+		t.Fatalf("balances alice %v bob %v, want 0.5 each", balanceOf(h, "qsdm1alice"), balanceOf(h, "qsdm1bob"))
 	}
-	assertCounts(t, h.ledger, ledgerCounts{pending: 2})
-	if _, _, requeues := h.ledger.calls(); requeues != 1 {
-		t.Fatalf("requeues = %d, want 1", requeues)
+	assertCounts(t, h.ledger, ledgerCounts{paid: 2})
+	if got := calls.Load(); got != 0 {
+		t.Fatalf("the admission checker ran %d times", got)
 	}
-	if got := h.d.Stats().BlocksFailed; got != 1 {
-		t.Fatalf("BlocksFailed %d, want 1", got)
+	if s := h.d.Stats(); s.BlocksSealed != 1 || s.BlocksFailed != 0 {
+		t.Fatalf("stats %+v", s)
 	}
 	h.noFreeze(t)
+	h.noFailStop(t)
+}
+
+// A full pool cannot refuse the payouts: the tick seals with
+// alice's reward first (on 89e8892 the fee-0 Add was refused,
+// nothing sealed and the no-seal FREEZE followed).
+func TestTick_FullPoolStillSealsAndPays(t *testing.T) {
+	h := newHarness(t, true, func(c *Config) {
+		c.Pool = mempool.New(mempool.Config{MaxSize: 3})
+		c.Producer = chain.NewBlockProducer(c.Pool, c.Accounts, chain.DefaultProducerConfig())
+	})
+	for i := 0; i < 3; i++ {
+		payer := fmt.Sprintf("qsdm1payer%d", i)
+		h.accounts.Credit(payer, 10)
+		if err := h.pool.Add(&mempool.Tx{ID: fmt.Sprintf("foreign-%d", i), Sender: payer, Recipient: "qsdm1payee", Amount: 1, Fee: 0.5}); err != nil {
+			t.Fatalf("foreign tx %d: %v", i, err)
+		}
+	}
+	if err := h.pool.Add(&mempool.Tx{ID: "fee-0-probe", Sender: "qsdm1payer0", Recipient: "qsdm1payee", Nonce: 1}); !errors.Is(err, mempool.ErrMempoolFull) {
+		t.Fatalf("a fee-0 tx on the full pool = %v, want ErrMempoolFull", err)
+	}
+	h.ledger.add(t, "qsdm1alice", 1)
+	h.d.tick()
+	blk := h.tip(t)
+	if first := blk.Transactions[0]; first.ContractID != chain.MiningRewardContractID || first.Recipient != "qsdm1alice" {
+		t.Fatalf("first tx %+v, want alice's reward", first)
+	}
+	if len(blk.Transactions) != 4 || h.pool.Size() != 0 {
+		t.Fatalf("block has %d txs and the pool %d, want 4 and 0", len(blk.Transactions), h.pool.Size())
+	}
+	if balanceOf(h, "qsdm1alice") != 1.0 {
+		t.Fatalf("alice balance %v, want 1.0", balanceOf(h, "qsdm1alice"))
+	}
+	assertCounts(t, h.ledger, ledgerCounts{paid: 1})
+	h.noFreeze(t)
+	h.noFailStop(t)
+}
+
+// Every pending tx failing cannot stop the chain: each tick
+// seals its heartbeat and the failures leave the pool with
+// TxFailed receipts (on 89e8892 every tick restored the whole
+// batch and nothing sealed).
+func TestTick_FailingFloodSealsEveryTick(t *testing.T) {
+	h := newHarness(t, false)
+	for i := 0; i < 600; i++ {
+		tx := &mempool.Tx{ID: fmt.Sprintf("doomed-%03d", i), Sender: fmt.Sprintf("qsdm1broke%03d", i), Recipient: "qsdm1sink", Amount: 1, Fee: 1.0}
+		if err := h.pool.Add(tx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for tick, wantPool := range []int{101, 0} {
+		h.d.tick()
+		assertHeartbeatOnly(t, h.tip(t))
+		if got := h.pool.Size(); got != wantPool {
+			t.Fatalf("tick %d: pool size %d, want %d", tick+1, got, wantPool)
+		}
+	}
+	if s := h.d.Stats(); s.BlocksSealed != 2 || s.BlocksFailed != 0 {
+		t.Fatalf("stats %+v, want 2 sealed and 0 failed", s)
+	}
 	h.noFailStop(t)
 }
 
@@ -1797,13 +1890,14 @@ func mustBuild(t *testing.T, d *Driver, nonce uint64) *mempool.Tx {
 
 // ---- locks (§4.5 L1) -------------------------------------------------------
 
-// No lock is held across Pool.Add or ProduceBlock: while the
-// tick is inside each, a submit (Sink.Enqueue), a metrics
-// scrape (Stats) and a guard read complete on another
-// goroutine. The local-seal flag is set exactly for the
-// duration of ProduceBlock, and an ID enqueued mid-tick is
-// neither lost nor paid early.
-func TestTick_NoLockHeldAcrossPoolAddOrProduceBlock(t *testing.T) {
+// No lock is held across ProduceBlockLead: while the tick is
+// inside it, a submit (Sink.Enqueue), a metrics scrape (Stats)
+// and a guard read complete on another goroutine. The
+// local-seal flag is set exactly for the duration of
+// ProduceBlockLead, and an ID enqueued mid-tick is neither lost
+// nor paid early. The driver's txs never meet the pool's
+// admission checker.
+func TestTick_NoLockHeldAcrossProduceBlock(t *testing.T) {
 	h := newHarness(t, true)
 	h.ledger.add(t, "qsdm1alice", 2)
 	var probes atomic.Int32
@@ -1828,27 +1922,24 @@ func TestTick_NoLockHeldAcrossPoolAddOrProduceBlock(t *testing.T) {
 		}
 		probes.Add(1)
 	}
-	h.pool.SetAdmissionChecker(func(*mempool.Tx) error {
-		if h.localSeal.Load() {
-			t.Error("localSeal set during Pool.Add")
-		}
-		probe("Pool.Add")
+	h.pool.SetAdmissionChecker(func(tx *mempool.Tx) error {
+		t.Errorf("the pool's admission checker saw %s: the driver must not add to the pool", tx.ID)
 		return nil
 	})
 	h.bp.SetSealGuard(func() error {
 		if !h.localSeal.Load() {
-			t.Error("localSeal not set inside ProduceBlock")
+			t.Error("localSeal not set inside ProduceBlockLead")
 		}
-		probe("ProduceBlock")
+		probe("ProduceBlockLead")
 		return nil
 	})
 	h.d.tick()
 
-	if got := probes.Load(); got != 2 {
-		t.Fatalf("probes ran %d times, want 2", got)
+	if got := probes.Load(); got != 1 {
+		t.Fatalf("probes ran %d times, want 1", got)
 	}
 	if h.localSeal.Load() {
-		t.Error("localSeal still set after ProduceBlock")
+		t.Error("localSeal still set after ProduceBlockLead")
 	}
 	h.mu.Lock()
 	sealed := append([]bool(nil), h.sealedLocal...)
@@ -1856,8 +1947,8 @@ func TestTick_NoLockHeldAcrossPoolAddOrProduceBlock(t *testing.T) {
 	if !reflect.DeepEqual(sealed, []bool{true}) {
 		t.Errorf("hook saw local=%v, want [true]", sealed)
 	}
-	// alice paid; bob's two mid-tick IDs still pending.
-	assertCounts(t, h.ledger, ledgerCounts{pending: 2, paid: 2})
+	// alice paid; bob's mid-tick ID still pending.
+	assertCounts(t, h.ledger, ledgerCounts{pending: 1, paid: 2})
 	h.noFreeze(t)
 	h.noFailStop(t)
 }

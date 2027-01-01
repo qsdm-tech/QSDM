@@ -36,6 +36,10 @@ import (
 // accused.
 var ErrEvidenceUntrustedUnproven = errors.New("chain: evidence from an untrusted source carries no proof of the accusation")
 
+// ErrEvidenceForkWitnessTooLarge refuses a fork witness from a peer that is
+// larger than one needs to be.
+var ErrEvidenceForkWitnessTooLarge = errors.New("chain: a fork witness from a peer is too large")
+
 // ValidateUntrustedEvidence reports whether evidence received from a peer may
 // be processed. Callers must apply it BEFORE EvidenceManager.Process; it is
 // additive to validateEvidence, not a replacement for it.
@@ -44,6 +48,17 @@ func ValidateUntrustedEvidence(ev ConsensusEvidence) error {
 	case EvidenceForkWitness:
 		// Records conflicting blocks and slashes nobody: Process returns
 		// before reaching Slash. Nothing to prove, because nothing is taken.
+		// It is kept in memory, though, so its size is limited here and the
+		// number of such records in EvidenceManager.
+		if len(ev.Details) > maxForkWitnessDetails || len(ev.BlockHashes) > maxForkWitnessHashes ||
+			len(ev.Validator) > maxForkWitnessNameBytes || ev.Proof != nil {
+			return ErrEvidenceForkWitnessTooLarge
+		}
+		for _, h := range ev.BlockHashes {
+			if len(h) > maxForkWitnessNameBytes {
+				return ErrEvidenceForkWitnessTooLarge
+			}
+		}
 		return nil
 
 	case EvidenceEquivocation:

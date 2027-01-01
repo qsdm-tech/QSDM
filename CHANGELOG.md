@@ -17,6 +17,27 @@ from 2026-04-22 on.
 
 ### Security
 
+- **2026-12-31: the public node source decides like the network again, and
+  thirteen fixes of the node release of the same day.**
+  - Rules the network already ran, now in `QSDM/source` too: the network-funded
+    rewards from block 1,210,000 with their published values built in, QSDM-20
+    tokens from block 1,400,000 by default with the name rule for new tokens,
+    and the mining audit that knows token transactions.
+  - Making blocks: the producer's own reward or heartbeat comes first, the rest
+    fills at most 262,144 bytes and at most 16 token transactions, and
+    contracts and senders take turns. The journal loaders read lines up to
+    64 MiB, and matured unbonds are released in one fixed order.
+  - The pool holds at most 960 token transactions, and at most 4 from one
+    internet address. Signed enrollments and task actions cannot use an ID
+    reserved for rewards.
+  - Fixes: actions on unknown tasks are refused when submitted; a Relay
+    completion touches only the sender's own lease; a snapshot with ambiguous
+    names is refused; gossip checks duplicates and quotas before signatures; an
+    altered copy of a proof cannot use up its challenge; the queues of
+    challenges and of evidence are bounded; removed governance votes are
+    dropped before the recount; a keystore whose private key belongs to another
+    wallet is refused.
+
 - **2026-11-14: task claims add up their rounds in a fixed order, and the
   public task-action list is always bounded.**
   - A `claim` (and the claimable amount the node computes first) now walks the
