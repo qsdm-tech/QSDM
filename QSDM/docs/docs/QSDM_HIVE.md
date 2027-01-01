@@ -6,8 +6,13 @@ GPU, or RAM participation. Agent, Relay, and Edge Control programs run in the
 background or help with local setup. They are not alternative QSDM clients and
 do not hold a user wallet.
 
-## Current version: Hive 1.4.32
+## Current version: Hive 1.4.33
 
+- New in Hive 1.4.33: GeForce RTX 50 cards can mine. Starting to mine is free and asks
+  for no stake: a wallet with less than 10.001 CELL presses **Start mining**, and its
+  first 10 CELL of rewards become the deposit (the enrollment bond). Hive shows how full
+  the deposit is, and says in plain words why mining cannot start. Hive 1.4.30 to
+  1.4.32 keep working; every Hive older than 1.4.30 must update.
 - New in Hive 1.4.32: a website you connected, such as blackbeard.finance, can ask Hive
   to create a [QSDM-20 token](QSDM_20.md), or to mint, send or burn one. You approve once,
   in Hive, and Hive signs and sends it. It needs the browser wallet extension 0.7.0,
@@ -37,8 +42,8 @@ do not hold a user wallet.
   comes back under Recovered wallets).
 - New in Hive 1.4.24: one-click pool mining with PULSE, the **QSDM Pool Miner** task
   ([PULSE](PULSE.md), [qsdm.tech/pool](https://qsdm.tech/pool)).
-- Hive 1.4.32 is the current release for Windows x64 and Linux x86-64
-  (published 26 December 2026). It is published on the hive-v2 release
+- Hive 1.4.33 is the current release for Windows x64 and Linux x86-64
+  (published 1 January 2027). It is published on the hive-v2 release
   channel,
   `https://qsdm.tech/downloads/hive-v2/`, and its release records are signed
   with QSDM's v2 release key. The earlier release key was rotated in October
@@ -49,14 +54,14 @@ do not hold a user wallet.
   It is signed with QSDM's Apple Developer ID and notarized by Apple. On a Mac,
   Hive is the wallet and runs tasks; it does not mine. See [macOS](#macos).
 - Because of the key rotation, Hive 1.4.20 (Windows) and 1.4.17 (Linux) cannot
-  update themselves to 1.4.32. Install 1.4.32 once by hand from the
+  update themselves to 1.4.33. Install 1.4.33 once by hand from the
   [download page](https://qsdm.tech/download.html); your wallet and settings
   are kept. Check the file first as described in
   [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
 - Edge Control ships with Hive.
 - Since 1.4.22, Hive adds [Proof-of-Entanglement](PROOF_OF_ENTANGLEMENT.md)
   parents to every transfer, which the network requires since block 816,600.
-  Hive 1.4.20 stopped after 19 December 2026: install 1.4.32 by hand.
+  Hive 1.4.20 stopped after 19 December 2026: install 1.4.33 by hand.
 - Hive signs mining proofs automatically with your wallet (the miner
   operator signature). The wallet must be unlocked in Hive to mine; a locked
   wallet shows "Unlock your QSDM wallet in Hive to mine."
@@ -244,13 +249,13 @@ Hive exposes the same trusted dashboard from Wallet settings. Onboarding
 shows only production-enabled sign-in methods. Today QSDM Account sign-in uses
 the Hive wallet only; email and Telegram sign-in are turned off.
 
-Extension 0.7.0 with Hive 1.4.32 lets a connected website ask for a QSDM-20 token transaction: create a token, send,
+Extension 0.7.0 with Hive 1.4.32 or newer lets a connected website ask for a QSDM-20 token transaction: create a token, send,
 mint or burn one, or close its minting. Hive checks every field, names an existing token from the chain, and shows one
 approval. After you approve, Hive signs with the active wallet and sends it. See [QSDM-20 tokens](QSDM_20.md).
 
 ## Tasks in Hive
 
-- **QSDM Miner** requires an NVIDIA Turing-or-newer GPU (CUDA compute capability 7.5+); GPU mining is NVIDIA today. Hive runs the GPU proof of work (see [Mining protocol v2](MINING_PROTOCOL_V2.md)) through the packaged CUDA solver and refuses to start the task if that solver, a compatible driver, or the GPU is unavailable. Hive signs each proof with the unlocked Hive wallet (the miner operator signature) and does not start the miner while the wallet is locked. Mining is open to every enrolled miner in 7-day windows that renew automatically; see [Mining today](MINING_TODAY.md). Windows and Linux release builds fail before publication if either mining executable is missing. Concurrent restore and startup requests share one launch operation, so one Hive task supervises one CUDA miner. On Linux it recognizes the same packaged miner across AppImage mount changes and adopts that process after an unclean Hive restart instead of launching a conflicting duplicate. It also ignores obsolete protected Windows miner services instead of adopting them as the current task. A zero-balance signer may choose **Use mining earnings**: accepted mining rewards fill the 10 CELL slashable bond first, then subsequent rewards become spendable. Operators who already hold CELL may still lock the bond immediately.
+- **QSDM Miner** requires an NVIDIA Turing-or-newer GPU (CUDA compute capability 7.5+); GPU mining is NVIDIA today. Hive runs the GPU proof of work (see [Mining protocol v2](MINING_PROTOCOL_V2.md)) through the packaged CUDA solver and refuses to start the task if that solver, a compatible driver, or the GPU is unavailable. Hive signs each proof with the unlocked Hive wallet (the miner operator signature) and does not start the miner while the wallet is locked. Mining is open to every enrolled miner in 7-day windows that renew automatically; see [Mining today](MINING_TODAY.md). Windows and Linux release builds fail before publication if either mining executable is missing. Concurrent restore and startup requests share one launch operation, so one Hive task supervises one CUDA miner. On Linux it recognizes the same packaged miner across AppImage mount changes and adopts that process after an unclean Hive restart instead of launching a conflicting duplicate. It also ignores obsolete protected Windows miner services instead of adopting them as the current task. The task needs no stake. A wallet that cannot pay the 10 CELL slashable bond (Hive calls it the deposit) starts for free: accepted mining rewards fill the bond first, then subsequent rewards become spendable. A wallet with at least 10.001 CELL can choose **Pay now** and lock the bond immediately.
 - **QSDM Edge Worker CPU** shares bounded CPU capacity locally or through an authenticated QSDM Relay.
 - **QSDM Edge Worker GPU** shares bounded NVIDIA CUDA capacity. This is pooled compute, not protocol mining.
 - **QSDM Edge Worker RAM** shares a configured memory allowance for fixed memory-backed jobs.
@@ -298,7 +303,7 @@ Hive uses local services for the desktop app and node monitor. Public reachabili
 
 - [Download QSDM Hive](https://qsdm.tech/download.html)
 - [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md)
-- [Mining today (Hive 1.4.32)](MINING_TODAY.md)
+- [Mining today (Hive 1.4.33)](MINING_TODAY.md)
 - [CELL tokenomics](CELL_TOKENOMICS.md)
 - [Sky Fang official website](https://skyfang.xyz/)
 - [Sky Fang integration notes](https://skyfang.xyz/docs)

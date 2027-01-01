@@ -18,6 +18,7 @@ upgrades harden that pilot network; they do not change its stage. See
 
 | Date (UTC) | Height | Upgrade | Do you need to act? |
 |---|---|---|---|
+| 2027-01-01 | Hive release | QSDM Hive 1.4.33 | Recommended; Hive 1.4.30 to 1.4.32 keep working (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand). Every Hive older than 1.4.30 must update |
 | 2026-12-26 | Hive release | QSDM Hive 1.4.32 | Recommended; Hive 1.4.30 and 1.4.31 keep working (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand). Every Hive older than 1.4.30 must update |
 | 2026-12-25 | Hive release | QSDM Hive 1.4.31 | Recommended; Hive 1.4.30 keeps working (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand). Every Hive older than 1.4.30 must update |
 | 2026-12-12 | Hive release | QSDM Hive 1.4.30 | Yes: every older Hive must update (Windows and AppImage: Restart to update; Linux tar.gz, Mac, 1.4.20 / 1.4.17: install by hand) |
@@ -70,9 +71,28 @@ upgrades harden that pilot network; they do not change its stage. See
 | 2026-10-10 | Hive release | QSDM Hive 1.4.22 | **Yes**, Hive 1.4.20 / 1.4.17 users install by hand |
 | Before October 2026 | 625,000 | Signed task actions and transaction content root | No |
 
+## 2027-01-01: QSDM Hive 1.4.33
+
+- **What changed:** Hive 1.4.33 for Windows x64 and Linux x86-64 is the current
+  release. Its miner has a new GPU program with code for GeForce RTX 50 cards, which
+  Hive 1.4.32 and older cannot use, and for the GTX 16 and RTX 20, 30 and 40 series.
+  Starting to mine is free and asks for no stake: with less than 10.001 CELL in the
+  wallet, the first 10 CELL of rewards become the deposit (the enrollment bond). Hive
+  shows how full the deposit is, and says in plain words why mining cannot start. The
+  network rules did not change. `qsdmcli`, the miner, its CUDA solver and the Edge
+  programs are rebuilt; the wallet host is the same file as in Hive 1.4.32.
+- **What you should do:** update when it suits you; Hive 1.4.30 to 1.4.32 keep
+  working, and every Hive older than 1.4.30 must update. To mine with an RTX 50 card,
+  you need 1.4.33. On Windows and with the
+  Linux AppImage, open Hive and click Restart to update when it shows it. With the
+  Linux tar.gz or on a Mac, quit QSDM Hive first, then install 1.4.33 by hand. Hive
+  1.4.20 (Windows) and 1.4.17 (Linux) cannot update themselves: install 1.4.33 by
+  hand. Check the download first:
+  [Downloads & verification](DOWNLOADS_AND_VERIFICATION.md).
+
 ## 2026-12-26: QSDM Hive 1.4.32
 
-- **What changed:** Hive 1.4.32 for Windows x64 and Linux x86-64 is the current
+- **What changed:** Hive 1.4.32 for Windows x64 and Linux x86-64 became the current
   release. A website you connected, such as blackbeard.finance, can ask Hive to
   create a [QSDM-20 token](QSDM_20.md), to mint, send or burn one, or to close its
   minting. Hive checks every field, shows one approval with every detail, signs with

@@ -3,7 +3,7 @@
 > [!IMPORTANT]
 > **Historical build-from-source notes.** This page predates QSDM Hive 1.4.21
 > and is not how most people mine today. Hive ships the miner and CUDA solver
-> for you: follow [Mining today (Hive 1.4.32)](MINING_TODAY.md). Mining is open
+> for you: follow [Mining today (Hive 1.4.33)](MINING_TODAY.md). Mining is open
 > to every enrolled miner (since 19 October 2026), in 7-day windows that renew
 > automatically.
 
@@ -146,7 +146,7 @@ file with a PBKDF2-HMAC-SHA-256(600 000 iter) + AES-256-GCM-wrapped
 ML-DSA-87 keypair.
 
 You do not need CELL up front. The 10 CELL enrollment bond can be built from
-your first mining rewards (`--bond-from-rewards`, or **Use mining earnings** in
+your first mining rewards (`--bond-from-rewards`, or **Start mining** in
 Hive), or locked immediately if the wallet already holds at least 10.001 CELL.
 See [`MINER_QUICKSTART.md §3.3`](./MINER_QUICKSTART.md#33-choose-how-to-build-the-10-cell-bond).
 
