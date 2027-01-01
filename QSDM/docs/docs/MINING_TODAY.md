@@ -1,4 +1,4 @@
-# Mining today (QSDM Hive 1.4.32)
+# Mining today (QSDM Hive 1.4.33)
 
 How CELL mining works on the pilot network right now, for people using the QSDM
 Hive desktop app. For the protocol details see
@@ -21,7 +21,7 @@ see the [command-line miner](MINER_QUICKSTART.md).
 | | |
 |---|---|
 | Hardware | NVIDIA GPU, Turing or newer (compute capability 7.5 or higher): GeForce RTX 20/30/40/50 series and newer data-center GPUs |
-| Software | QSDM Hive 1.4.32 for Windows x64 or Linux x86-64 |
+| Software | QSDM Hive 1.4.33 for Windows x64 or Linux x86-64 |
 | Driver | A current NVIDIA driver with a working `nvidia-smi`. You do not need the CUDA Toolkit; Hive bundles what it needs. |
 | Linux extras | glibc 2.34 or newer; GTK 3 for the AppImage |
 | Bond | 10 CELL per enrolled GPU, paid up front or taken from your first rewards |
@@ -31,10 +31,10 @@ see the [command-line miner](MINER_QUICKSTART.md).
 GPU mining is NVIDIA-only today. Every proof must carry an NVIDIA attestation;
 the network rejects proofs without one.
 
-## 1. Install Hive 1.4.32
+## 1. Install Hive 1.4.33
 
 1. Download Hive from the [download page](https://qsdm.tech/download.html).
-   Version 1.4.32 is served from the release channel
+   Version 1.4.33 is served from the release channel
    `https://qsdm.tech/downloads/hive-v2/`. It also adds
    [Proof-of-Entanglement](PROOF_OF_ENTANGLEMENT.md) parents to every
    transfer, which the network requires since block 816,600.
@@ -45,10 +45,10 @@ the network rejects proofs without one.
 
 > [!NOTE]
 > **Coming from Hive 1.4.20 (Windows) or 1.4.17 (Linux)?** Those versions
-> cannot update themselves to 1.4.32 because the release signing key was
-> rotated. Install 1.4.32 once by hand; your wallet and settings are kept.
+> cannot update themselves to 1.4.33 because the release signing key was
+> rotated. Install 1.4.33 once by hand; your wallet and settings are kept.
 > Hive 1.4.17 stopped working after 9 November 2026, and 1.4.20 after
-> 19 December 2026: install 1.4.32 by hand.
+> 19 December 2026: install 1.4.33 by hand.
 
 ## 2. Create or restore your wallet
 
@@ -62,23 +62,23 @@ This wallet is your mining address: rewards are paid to it and it owns your
 enrollment. Wallet transactions are signed with ML-DSA-87. See
 [Wallet recovery](WALLET_RECOVERY.md) for backups.
 
-**Keep the wallet unlocked while you mine.** Hive 1.4.32 signs every mining
+**Keep the wallet unlocked while you mine.** Hive 1.4.33 signs every mining
 proof with your wallet automatically (the owner signature). If the wallet is
 locked, Hive shows "Unlock your QSDM wallet in Hive to mine." and does not
 start the miner.
 
 ## 3. Enroll your GPU
 
-Start the **QSDM Miner** task. If the GPU is not enrolled, Hive asks
-**Enroll this NVIDIA miner?** and offers two ways to put up the 10 CELL bond:
+Start the **QSDM Miner** task. It needs no stake. If the GPU is not enrolled and the wallet has less than 10.001 CELL, Hive says **Mining is free to start.** Press **Start mining**: your first 10 CELL of rewards become the deposit (the bond).
+With 10.001 CELL or more, Hive asks **How do you want to pay the 10 CELL mining deposit?**
 
 | Option | What happens |
 |---|---|
-| **Use mining earnings** | Starts with 0 CELL. Your first 10 CELL of rewards fill the bond; rewards after that are spendable. |
-| **Lock CELL now** | Locks 10 CELL from your wallet right away (needs at least 10.001 CELL; the extra 0.001 CELL is the fee). |
+| **Pay from my rewards** | Starts with 0 CELL. Your first 10 CELL of rewards fill the deposit; rewards after that are spendable. Until it is full, rewards come in more slowly. |
+| **Pay now** | Locks 10 CELL from your wallet right away (needs at least 10.001 CELL; the extra 0.001 CELL is the fee). |
 
 Hive then creates a signed enrollment (`qsdm/enroll/v2`) for this GPU and your
-wallet and submits it for you. You do not need to edit any files.
+wallet and submits it for you. You do not need to edit any files. The details of the task show how full the deposit is.
 
 One GPU can back only one active enrollment. If Hive says
 `gpu_uuid already bound to an active enrollment`, see
@@ -139,12 +139,13 @@ Each proof says which NVIDIA attestation it carries:
 |---|---|
 | "Unlock your QSDM wallet in Hive to mine." | Unlock the wallet in **Settings → Wallet** and start the task again. |
 | "QSDM protocol mining requires NVIDIA Turing or newer (7.5+)." | The GPU is too old for protocol v2. |
+| The miner stops with "no kernel image is available for execution on the device" | Hive 1.4.32 and older have no program for GeForce RTX 50 cards. Update to Hive 1.4.33. |
 | Hive cannot read the GPU | Make sure `nvidia-smi` runs in a terminal; update the NVIDIA driver. |
-| Enrollment fails | Enrollment has been open since 17 October 2026. **Lock CELL now** needs at least 10.001 CELL in the wallet; with less, choose **Use mining earnings**. Check [Network status](NETWORK_STATUS.md) for any change. |
+| Enrollment fails | Enrollment has been open since 17 October 2026. **Pay now** needs at least 10.001 CELL in the wallet; with less, press **Start mining**, and your first rewards become the deposit. Check [Network status](NETWORK_STATUS.md) for any change. |
 | Enrollment fails with `gpu_uuid already bound to an active enrollment` | One GPU can back only one active enrollment, and this GPU already has one. Hive 1.4.23 and newer find and reuse that enrollment by itself when Hive holds the wallet that owns it (Hive 1.4.22 and older made a new node ID after a Windows reinstall, a new PC name, a lost `.qsdm` folder or another wallet). An enrollment owned by another wallet can be ended only by that wallet (unenroll). After an unenroll the GPU can enroll again at once; the old bond is held for 201,600 blocks (about 23 days) and then returns to its owner. |
 | Miner reports `mining_unavailable` (HTTP 503) | Mining is paused, for example while the producer restarts. Windows renew automatically, so mining reopens by itself; check [Network status](NETWORK_STATUS.md). |
 | Many `429` responses in the miner log | You hit the per-IP rate limit, for example with several rigs behind one internet address. Run fewer rigs per address. |
-| 1.4.20 / 1.4.17 does not offer 1.4.32 | Expected. Install 1.4.32 by hand once. |
+| 1.4.20 / 1.4.17 does not offer 1.4.33 | Expected. Install 1.4.33 by hand once. |
 
 More help: [Hive app guide](QSDM_HIVE.md) and
 [Troubleshooting](TROUBLESHOOTING.md).
