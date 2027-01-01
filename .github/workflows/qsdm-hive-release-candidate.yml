@@ -86,7 +86,7 @@ jobs:
             "$h  $rel" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'natives-win.txt') -Append
           }
 
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: QSDM/source/go.mod
           cache-dependency-path: QSDM/source/go.sum
@@ -306,7 +306,7 @@ jobs:
             echo "$(sha256sum "$root/resources/$rel" | cut -c1-64)  resources/$rel" | tee -a "$RUNNER_TEMP/natives-linux.txt"
           done
 
-      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: QSDM/source/go.mod
           cache-dependency-path: QSDM/source/go.sum
