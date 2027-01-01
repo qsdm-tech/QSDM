@@ -33,7 +33,13 @@ if (-not $Nvcc -or -not (Test-Path -LiteralPath $Nvcc)) {
 if (-not (Test-Path -LiteralPath $VsWhere)) {
     throw "Visual Studio Build Tools discovery was not found at $VsWhere"
 }
-$VisualStudio = (& $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath).Trim()
+# Visual Studio 2022 first: cudafe++ of CUDA 12.9 crashes on the headers of the next Visual Studio (MSVC 14.51).
+$Vs2022 = '[17.0,18.0)'
+$VisualStudio = & $VsWhere -latest -version $Vs2022 -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $VisualStudio) {
+    $VisualStudio = & $VsWhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+}
+$VisualStudio = ([string]$VisualStudio).Trim()
 $Compiler = Get-ChildItem (Join-Path $VisualStudio "VC\Tools\MSVC") -Recurse -Filter cl.exe |
     Where-Object { $_.FullName.EndsWith("\Hostx64\x64\cl.exe", [System.StringComparison]::OrdinalIgnoreCase) } |
     Select-Object -First 1
@@ -65,6 +71,8 @@ $ResourceObject = Join-Path $BuildDirectory 'qsdm-miner-cuda-solver-version.obj'
     -IconPath (Join-Path $HiveRoot 'assets\icon.ico') `
     -OutputPath $ResourceObject
 
+# One program per card generation, and PTX of the newest one: the driver compiles that for cards that come later.
+# A program for one generation never runs on the next (RTX 50 is 12.0). check_cuda_targets.py checks the result.
 & $Nvcc `
     -O3 `
     -std=c++17 `
@@ -72,6 +80,8 @@ $ResourceObject = Join-Path $BuildDirectory 'qsdm-miner-cuda-solver-version.obj'
     -gencode arch=compute_86,code=sm_86 `
     -gencode arch=compute_89,code=sm_89 `
     -gencode arch=compute_90,code=sm_90 `
+    -gencode arch=compute_120,code=sm_120 `
+    -gencode arch=compute_120,code=compute_120 `
     -allow-unsupported-compiler `
     -ccbin $Compiler.DirectoryName `
     $Source `
@@ -79,6 +89,13 @@ $ResourceObject = Join-Path $BuildDirectory 'qsdm-miner-cuda-solver-version.obj'
     -o $Output
 if ($LASTEXITCODE -ne 0) {
     throw "CUDA miner solver build failed with exit code $LASTEXITCODE"
+}
+
+$Python = (Get-Command python -ErrorAction SilentlyContinue).Source
+if (-not $Python) { throw 'python is required to check the cards the solver supports.' }
+& $Python (Join-Path $PSScriptRoot 'check_cuda_targets.py') $Output --need 75,86,89,90,120 --need-ptx
+if ($LASTEXITCODE -ne 0) {
+    throw 'The CUDA miner solver has no program for a card we support.'
 }
 
 if (-not $SkipRuntimeSelfTest) {

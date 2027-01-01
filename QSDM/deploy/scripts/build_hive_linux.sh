@@ -122,6 +122,7 @@ elif command -v nvcc >/dev/null 2>&1; then
     -gencode arch=compute_86,code=sm_86 \
     -gencode arch=compute_89,code=sm_89 \
     -gencode arch=compute_90,code=sm_90 \
+    -gencode arch=compute_90,code=compute_90 \
     "$qsdm_source_dir/cmd/qsdm-miner-cuda-solver/main.cu" \
     -o "$cuda_solver"
   chmod 0755 "$cuda_solver"
