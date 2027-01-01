@@ -105,7 +105,7 @@ describe('miner enrollment watch', () => {
     expect(deps.notify).toHaveBeenCalledWith(
       TASK,
       LogLevel.Warn,
-      'Miner enrollment expired. Enrolling again with "Use mining earnings" and restarting the miner.'
+      'Miner enrollment expired. Enrolling again with "Pay from my rewards" and restarting the miner.'
     );
 
     // Handled once: later checks do nothing.
@@ -114,7 +114,7 @@ describe('miner enrollment watch', () => {
     expect(deps.enroll).toHaveBeenCalledTimes(1);
   });
 
-  it('locks CELL again only when the user chose "Lock CELL now"', async () => {
+  it('pays the deposit from the wallet again only when the user chose "Pay now"', async () => {
     const { deps } = fakeDeps([undefined], 'upfront');
 
     await createQsdmMinerEnrollmentWatch(TASK, deps).check();

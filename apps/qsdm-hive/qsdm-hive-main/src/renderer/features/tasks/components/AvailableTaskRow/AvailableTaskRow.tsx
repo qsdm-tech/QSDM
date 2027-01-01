@@ -66,6 +66,7 @@ import { trackEvent } from 'renderer/services/analytics';
 import { Task } from 'renderer/types';
 import { Theme } from 'renderer/types/common';
 import { AppRoute } from 'renderer/types/routes';
+import { getTaskStartFailureReason } from 'renderer/utils';
 import { getCellFromBaseUnits, getBaseUnitsFromCell } from 'utils';
 import {
   Icon,
@@ -159,7 +160,7 @@ function AvailableTaskRow({ task, columnsLayout, isPrivate }: Props) {
     taskName === BONUS_TASK_NAME && task.taskManager === BONUS_TASK_DEPLOYER;
 
   // The miner's enrollment (shared with the Miner panel's query): an active
-  // "Use mining earnings" bond that is not fully_bonded yet keeps the wallet
+  // "Pay from my rewards" bond that is not fully_bonded yet keeps the wallet
   // empty by design.
   const { data: minerRewardStatus } = useQuery(
     [QueryKeys.QsdmMinerRewardStatus, publicKey],
@@ -682,6 +683,7 @@ function AvailableTaskRow({ task, columnsLayout, isPrivate }: Props) {
 
     return (
       <FailedMessage
+        reason={getTaskStartFailureReason(taskStartFailedWithError)}
         runTaskAgain={() => {
           executeTask({
             publicKey,
@@ -830,14 +832,25 @@ function AvailableTaskRow({ task, columnsLayout, isPrivate }: Props) {
 
         <Token token={kplToken} isLoading={isLoadingKplToken} />
 
-        <EditStakeInput
-          meetsMinimumStake={meetsMinimumStake}
-          stake={alreadyStakedTokensAmount || valueToStake}
-          minStake={minStakeToDisplay}
-          onChange={handleStakeValueChange}
-          disabled={isEditStakeInputDisabled}
-          tokenTicker={tokenTicker}
-        />
+        {isQsdmMinerSystemTask ? (
+          <Popover
+            theme={Theme.Dark}
+            tooltipContent="Mining needs no stake. It is free to start."
+          >
+            <div className="w-[116px] text-center text-[13px] text-finnieTeal-100 cursor-default">
+              Free
+            </div>
+          </Popover>
+        ) : (
+          <EditStakeInput
+            meetsMinimumStake={meetsMinimumStake}
+            stake={alreadyStakedTokensAmount || valueToStake}
+            minStake={minStakeToDisplay}
+            onChange={handleStakeValueChange}
+            disabled={isEditStakeInputDisabled}
+            tokenTicker={tokenTicker}
+          />
+        )}
 
         <Popover tooltipContent={gearTooltipContent} theme={Theme.Dark}>
           <div className="flex flex-col items-center justify-start w-10">

@@ -55,6 +55,20 @@ export const getErrorToDisplay = (
   return error?.message;
 };
 
+// One line for a task that did not start: the reason in plain words when the
+// main process gives one (qsdmMinerStartFailure.ts), without the technical
+// details, which stay in the log. undefined: nothing useful to show.
+export const getTaskStartFailureReason = (message?: string | null) => {
+  if (!message) return undefined;
+  try {
+    const text = getErrorToDisplay(new Error(message), ErrorContext.START_TASK);
+    return text?.split('\n')[0].trim() || undefined;
+  } catch {
+    // Not the JSON it looked like.
+    return undefined;
+  }
+};
+
 export const errorTypeToContent: Record<
   ErrorType,
   | string

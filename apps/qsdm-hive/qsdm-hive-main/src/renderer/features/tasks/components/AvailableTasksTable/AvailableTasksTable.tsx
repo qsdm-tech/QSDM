@@ -3,7 +3,11 @@ import { motion } from 'framer-motion';
 import React, { useState } from 'react';
 import { useQuery } from 'react-query';
 
-import { BONUS_TASK_DEPLOYER, BONUS_TASK_NAME } from 'config/node';
+import {
+  BONUS_TASK_DEPLOYER,
+  BONUS_TASK_NAME,
+  CRITICAL_MAIN_ACCOUNT_BALANCE,
+} from 'config/node';
 import { isQsdmMotherHiveSystemTaskId } from 'config/qsdmSystemTasks';
 import {
   AVAILABLE_TASKS_REFETCH_INTERVAL,
@@ -17,6 +21,8 @@ import {
 import { useAvailableTasks, useUserAppConfig } from 'renderer/features';
 import { Task } from 'renderer/types';
 
+import { useTaskWalletBalance } from '../../hooks/useTaskWalletBalance';
+import { shouldHideUnaffordableEdgeTask } from '../../utils/edgeTaskVisibility';
 import { AdvancedOptions } from '../AdvancedOptions/AdvancedOptions';
 import TaskItem from '../AvailableTaskRow/AvailableTaskRow';
 import { BugBountyRow } from '../BugBountyRow';
@@ -92,10 +98,24 @@ export function AvailableTasksTable() {
 
   const animationRef = useAutoAnimate();
   const [filterText, setFilterText] = useState('');
+  const { accountBalance, accountBalanceLoadingError, walletAddress } =
+    useTaskWalletBalance();
 
   const filterAndSortTasks = (tasks: Task[]) => {
     return tasks
       .filter((task) => !isQsdmMotherHiveSystemTaskId(task.publicKey))
+      .filter(
+        (task) =>
+          !shouldHideUnaffordableEdgeTask({
+            task,
+            walletBalance: accountBalanceLoadingError
+              ? undefined
+              : accountBalance,
+            walletAddress,
+            nativeFeeReserve: CRITICAL_MAIN_ACCOUNT_BALANCE,
+            isSearching: !!filterText.trim(),
+          })
+      )
       .filter(
         (task) =>
           (task.publicKey.toLowerCase().includes(filterText.toLowerCase()) ||

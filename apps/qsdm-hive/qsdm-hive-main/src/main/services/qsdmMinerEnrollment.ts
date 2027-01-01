@@ -626,9 +626,9 @@ export const getQsdmMinerConfiguredNodeId = () =>
 
 export type QsdmMinerBondMode = 'upfront' | 'mining_rewards';
 
-// How the user chose to bond each wallet's miner NodeID ("Use mining
-// earnings" or "Lock CELL now"), so Hive can enroll again the same way after
-// the chain removed the enrollment. Holds wallet addresses, NodeIDs and modes
+// How the user chose to bond each wallet's miner NodeID ("Pay from my
+// rewards" or "Pay now"), so Hive can enroll again the same way after the
+// chain removed the enrollment. Holds wallet addresses, NodeIDs and modes
 // only, never a secret.
 type QsdmMinerBondChoices = {
   schema: 'qsdm.hive-miner-bond-choice.v1';

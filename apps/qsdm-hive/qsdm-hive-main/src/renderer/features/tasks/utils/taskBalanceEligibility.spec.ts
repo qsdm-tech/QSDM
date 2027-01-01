@@ -66,7 +66,7 @@ describe('getTaskBalanceEligibility', () => {
       fullyBonded: false,
     };
 
-    it('counts an active "Use mining earnings" bond that is not fully bonded', () => {
+    it('counts an active "Pay from my rewards" bond that is not fully bonded', () => {
       // Even when the network status is not known (offline, HTTP 429).
       expect(isQsdmMinerBondFromRewards({ enrollment: filling })).toBe(true);
       expect(

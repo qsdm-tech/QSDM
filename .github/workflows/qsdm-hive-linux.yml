@@ -108,8 +108,12 @@ jobs:
             -gencode arch=compute_86,code=sm_86 \
             -gencode arch=compute_89,code=sm_89 \
             -gencode arch=compute_90,code=sm_90 \
+            -gencode arch=compute_90,code=compute_90 \
             QSDM/source/cmd/qsdm-miner-cuda-solver/main.cu \
             -o apps/qsdm-hive/qsdm-hive-main/native/linux/x64/qsdm-miner-cuda-solver
+          # RTX 50 (compute capability 12.0) runs the PTX: this nvcc (CUDA 12.0) has no target of its own for it.
+          python3 QSDM/scripts/check_cuda_targets.py --need 75,86,89,90,120 --need-ptx \
+            apps/qsdm-hive/qsdm-hive-main/native/linux/x64/qsdm-miner-cuda-solver
           chmod 0755 apps/qsdm-hive/qsdm-hive-main/native/linux/x64/qsdm-edge-gpu-helper
           chmod 0755 apps/qsdm-hive/qsdm-hive-main/native/linux/x64/qsdm-miner-cuda-solver
 

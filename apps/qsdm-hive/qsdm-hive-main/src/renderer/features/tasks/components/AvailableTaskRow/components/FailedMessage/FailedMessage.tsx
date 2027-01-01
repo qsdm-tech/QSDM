@@ -5,16 +5,17 @@ import { openMainLogs } from 'renderer/utils';
 
 interface Props {
   runTaskAgain: () => void;
+  reason?: string;
 }
 
-export function FailedMessage({ runTaskAgain }: Props) {
+export function FailedMessage({ runTaskAgain, reason }: Props) {
   return (
-    <div className="h-[67px] w-full flex justify-start items-center text-white border-b-2 border-white relative">
-      <div className="h-[67px] w-full absolute bg-[#FFA6A6] opacity-30" />
-      <CloseIcon className="w-[45px] h-[45px] z-10 mr-5" />
-      <div className="z-10">
+    <div className="min-h-[67px] w-full flex justify-start items-center text-white border-b-2 border-white relative">
+      <div className="inset-0 absolute bg-[#FFA6A6] opacity-30" />
+      <CloseIcon className="w-[45px] h-[45px] shrink-0 z-10 mr-5" />
+      <div className="z-10 py-2">
         <p>
-          Oops, something&apos;s not quite right.{' '}
+          {reason || <>Oops, something&apos;s not quite right.</>}{' '}
           <span
             onClick={openMainLogs}
             className="text-finnieTeal-100 underline cursor-pointer"

@@ -1,10 +1,11 @@
 name: QSDM Hive release candidate
 
 # Builds the unsigned Windows and Linux release candidates of the Hive version in release/app/package.json: the app
-# and four native programs (qsdmcli, the miner, the Edge agent and Edge control) from this commit, and the three other
-# native programs (the wallet host, the miner's CUDA solver and the Edge GPU helper) carried over byte for byte from the
-# published, signed previous release. (Until Hive 1.4.30 the two Edge programs were carried over too.) Raise
-# apps/qsdm-edge-agent/VERSION when their code changes.
+# and five native programs (qsdmcli, the miner, its CUDA solver, the Edge agent and Edge control) from this commit, and
+# the two other native programs (the wallet host and the Edge GPU helper) carried over byte for byte from the published,
+# signed previous release. (Until Hive 1.4.30 the two Edge programs were carried over too, and until 1.4.32 the CUDA
+# solver, which had no program for RTX 50 cards: check_cuda_targets.py now fails the build when a card we support is
+# missing.) Raise apps/qsdm-edge-agent/VERSION when their code changes.
 # They are fetched from qsdm.tech; the installer or archive must have its pinned SHA-256 (the hash the signed v2 release
 # envelope names), and every Windows native file its pin. The built miner reports hive-v<this version> (afterPack.js
 # requires the app's version by default). Each package is smoke-tested, compared
@@ -36,7 +37,7 @@ env:
 
 jobs:
   windows:
-    name: Windows candidate (new app, qsdmcli, miner and Edge tools; other natives carried over)
+    name: Windows candidate (new app, qsdmcli, miner, CUDA solver and Edge tools; other natives carried over)
     runs-on: windows-2022
     timeout-minutes: 90
     steps:
@@ -80,6 +81,7 @@ jobs:
             if ($h -ne $pins[$rel]) { throw "$rel is $h, not the pinned $($pins[$rel])" }
             Copy-Item -LiteralPath $src -Destination (Join-Path $dest (Split-Path $rel -Leaf)) -Force
             if ($rel -in @('resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe',
+                           'resources/miner/qsdm-miner-cuda-solver.exe',
                            'resources/edge/qsdm-edge-agent.exe', 'resources/edge/qsdm-edge-control.exe')) { continue }   # built below
             "$h  $rel" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'natives-win.txt') -Append
           }
@@ -88,6 +90,23 @@ jobs:
         with:
           go-version-file: QSDM/source/go.mod
           cache-dependency-path: QSDM/source/go.sum
+
+      - name: Install the CUDA compiler
+        uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d # v0.2.36
+        with:
+          cuda: "12.9.1"
+          method: network
+          sub-packages: '["nvcc", "cudart", "visual_studio_integration"]'
+          log-file-suffix: windows-candidate.txt
+
+      # The script checks that the solver has a program for every card we support. No GPU here, so no self-test.
+      - name: Build the miner's CUDA solver from this commit
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:PATH = "C:\msys64\mingw64\bin;$env:PATH"   # windres, for the version resource
+          & ./QSDM/scripts/build_miner_cuda.ps1 -SkipRuntimeSelfTest
+          $global:LASTEXITCODE = 0
 
       - name: Build qsdmcli, the miner and the Edge tools from this commit
         shell: pwsh
@@ -131,6 +150,7 @@ jobs:
           $probe = & (Join-Path $dest 'qsdm-edge-agent.exe') --version
           if (-not ($probe -match "qsdm-edge-agent $([regex]::Escape($edge)) \(")) { throw "Edge agent version probe: $probe" }
           foreach ($rel in @('resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe',
+                             'resources/miner/qsdm-miner-cuda-solver.exe',
                              'resources/edge/qsdm-edge-agent.exe', 'resources/edge/qsdm-edge-control.exe')) {
             $h = (Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $dest (Split-Path $rel -Leaf))).Hash.ToLowerInvariant()
             "$h  $rel (built from $sha)" | Tee-Object -FilePath (Join-Path $env:RUNNER_TEMP 'natives-win.txt') -Append
@@ -205,6 +225,7 @@ jobs:
           # Expected: the app, the Windows launcher (version resource) and the bundled browser-wallet extension, which
           # follows apps/qsdm-hive-wallet-extension (its version is printed below). Nothing else should move.
           $expectedChanged = @('QSDM Hive.exe', 'resources/app.asar', 'resources/native/qsdmcli.exe', 'resources/miner/qsdmminer-console.exe',
+                               'resources/miner/qsdm-miner-cuda-solver.exe',
                                'resources/edge/qsdm-edge-agent.exe', 'resources/edge/qsdm-edge-control.exe')
           function IsExpected($k) { return ($expectedChanged -contains $k) -or $k.StartsWith('resources/wallet-extension/') }
           $lines = @(); $unexpected = 0
@@ -255,7 +276,7 @@ jobs:
           retention-days: 30
 
   linux:
-    name: Linux candidate (new app, qsdmcli, miner and Edge tools; other natives carried over)
+    name: Linux candidate (new app, qsdmcli, miner, CUDA solver and Edge tools; other natives carried over)
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -280,7 +301,7 @@ jobs:
           echo "$root" > "$prev/root.txt"
           dest=apps/qsdm-hive/qsdm-hive-main/native/linux/x64; mkdir -p "$dest"
           "$root/resources/miner/qsdmminer-console" --version | grep -F "qsdmminer-console hive-v$PREV_MINER_HIVE_VERSION ("
-          for rel in native/qsdm-hive-wallet-host edge/qsdm-edge-gpu-helper miner/qsdm-miner-cuda-solver; do
+          for rel in native/qsdm-hive-wallet-host edge/qsdm-edge-gpu-helper; do
             install -m 0755 "$root/resources/$rel" "$dest/$(basename "$rel")"
             echo "$(sha256sum "$root/resources/$rel" | cut -c1-64)  resources/$rel" | tee -a "$RUNNER_TEMP/natives-linux.txt"
           done
@@ -289,6 +310,41 @@ jobs:
         with:
           go-version-file: QSDM/source/go.mod
           cache-dependency-path: QSDM/source/go.sum
+
+      - name: Install the CUDA compiler
+        uses: Jimver/cuda-toolkit@b8bf9c6c28f8a92fbb04dcfcaee872e60c57462d # v0.2.36
+        with:
+          cuda: "12.9.1"
+          method: network
+          sub-packages: '["nvcc", "cudart-dev"]'
+          log-file-suffix: linux-candidate.txt
+
+      # The same programs as on Windows. No GPU here, so no self-test. The solver must start wherever the previous
+      # one did: it may not need a newer glibc or libstdc++.
+      - name: Build the miner's CUDA solver from this commit
+        run: |
+          set -euo pipefail
+          solver=apps/qsdm-hive/qsdm-hive-main/native/linux/x64/qsdm-miner-cuda-solver
+          nvcc --version
+          nvcc -O3 -std=c++17 -ccbin g++-12 \
+            -gencode arch=compute_75,code=sm_75 \
+            -gencode arch=compute_86,code=sm_86 \
+            -gencode arch=compute_89,code=sm_89 \
+            -gencode arch=compute_90,code=sm_90 \
+            -gencode arch=compute_120,code=sm_120 \
+            -gencode arch=compute_120,code=compute_120 \
+            QSDM/source/cmd/qsdm-miner-cuda-solver/main.cu -o "$solver"
+          chmod 0755 "$solver"
+          python3 QSDM/scripts/check_cuda_targets.py "$solver" --need 75,86,89,90,120 --need-ptx
+          previous="$(cat "$RUNNER_TEMP/prev/root.txt")/resources/miner/qsdm-miner-cuda-solver"
+          python3 QSDM/scripts/check_cuda_targets.py "$previous"
+          newest() { objdump -T "$1" | grep -oE "$2_[0-9.]+" | sort -uV | tail -n 1; }
+          for lib in GLIBC GLIBCXX; do
+            was=$(newest "$previous" "$lib"); now=$(newest "$solver" "$lib")
+            echo "$lib needed: previous $was, this build $now"
+            [ "$(printf '%s\n' "$was" "$now" | sort -V | tail -n 1)" = "$was" ] || { echo "the solver needs a newer $lib"; exit 1; }
+          done
+          if ldd "$solver" | grep -E 'libcuda|not found'; then echo "the solver needs a library users may not have"; exit 1; fi
 
       - name: Build qsdmcli, the miner and the Edge tools from this commit
         working-directory: QSDM/source
@@ -308,7 +364,7 @@ jobs:
           chmod 0755 "$dest/qsdmcli" "$dest/qsdmminer-console" "$dest/qsdm-edge-agent" "$dest/qsdm-edge-control"
           "$dest/qsdmminer-console" --version | grep -F "qsdmminer-console hive-v${v} ("
           "$dest/qsdm-edge-agent" --version | grep -F "qsdm-edge-agent ${edge} ("
-          for rel in native/qsdmcli miner/qsdmminer-console edge/qsdm-edge-agent edge/qsdm-edge-control; do
+          for rel in native/qsdmcli miner/qsdmminer-console miner/qsdm-miner-cuda-solver edge/qsdm-edge-agent edge/qsdm-edge-control; do
             h=$(sha256sum "$dest/$(basename "$rel")" | cut -c1-64)
             echo "$h  resources/$rel (built from $sha)" | tee -a "$RUNNER_TEMP/natives-linux.txt"
             echo "$h  resources/$rel" >> "$RUNNER_TEMP/built-linux.txt"

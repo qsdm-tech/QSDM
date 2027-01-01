@@ -38,6 +38,7 @@ import { formatRoundTimeWithFullUnit, getErrorToDisplay } from 'renderer/utils';
 
 import { useTaskRoundTime } from '../../hooks/useRoundTime';
 import { formatNumber } from '../../utils';
+import { describeQsdmMinerDeposit } from '../../utils/qsdmMinerDeposit';
 
 import { PoolMinerCard } from './components/PoolMinerCard';
 import { PulsePoolPanel } from './components/PulsePoolPanel';
@@ -621,6 +622,7 @@ export function TaskInfo({
         staleTime: isMinerTask ? 5000 : Infinity,
       }
     );
+  const minerDeposit = describeQsdmMinerDeposit(minerRewardStatus?.enrollment);
   // No NVIDIA GPU on this PC: no enrollment, bond or CUDA text applies.
   const noNvidiaGpu =
     !isLoadingMinerRewardStatus &&
@@ -789,23 +791,12 @@ export function TaskInfo({
                 ? 'Active'
                 : 'Inactive'}
             </MinerStat>
-            <MinerStat label="Protocol enrollment" valueClassName="font-mono">
+            <MinerStat label="Deposit">
               {noNvidiaGpu
                 ? 'Needs an NVIDIA GPU'
-                : minerRewardStatus?.enrollment?.ready
-                ? minerRewardStatus.enrollment.bondMode === 'mining_rewards' &&
-                  !minerRewardStatus.enrollment.fullyBonded
-                  ? `Building from rewards: ${formatCell(
-                      minerRewardStatus.enrollment.bondedStakeCell
-                    )} / ${formatCell(
-                      minerRewardStatus.enrollment.requiredStakeCell
-                    )} locked`
-                  : `Active: ${formatCell(
-                      minerRewardStatus.enrollment.bondedStakeCell
-                    )} bonded`
-                : `Required: ${formatCell(
-                    minerRewardStatus?.enrollment?.requiredStakeCell
-                  )} bond`}
+                : isLoadingMinerRewardStatus
+                ? 'checking...'
+                : minerDeposit?.text || '-'}
             </MinerStat>
             <MinerStat label="Miner NodeID" valueClassName="font-mono">
               <span className="select-text">
@@ -835,6 +826,26 @@ export function TaskInfo({
               </StatusDot>
             </MinerStat>
           </div>
+          {!noNvidiaGpu && !miningUnsupported && minerDeposit?.note && (
+            <div className="flex flex-col gap-2">
+              {minerDeposit.percent !== undefined && (
+                <div
+                  role="progressbar"
+                  aria-label="Deposit"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={minerDeposit.percent}
+                  className="h-2 w-full overflow-hidden rounded-full bg-qsdm-border"
+                >
+                  <div
+                    className="h-full rounded-full bg-qsdm-gold"
+                    style={{ width: `${minerDeposit.percent}%` }}
+                  />
+                </div>
+              )}
+              <p className="text-qsdm-muted">{minerDeposit.note}</p>
+            </div>
+          )}
           {!isLoadingMinerRewardStatus &&
             minerRewardStatus?.operatorSigning &&
             !minerRewardStatus.operatorSigning.ready && (

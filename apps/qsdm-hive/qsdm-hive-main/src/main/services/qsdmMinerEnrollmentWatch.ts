@@ -10,6 +10,7 @@ import {
   readQsdmMinerBondChoice,
   rememberQsdmMinerBondChoice,
 } from 'main/services/qsdmMinerEnrollment';
+import { QSDM_MINER_BOND_MODE_LABELS } from 'main/services/qsdmMinerStartPrompt';
 import { writeQsdmSystemTaskLog } from 'main/services/qsdmSystemTasks';
 import { getQsdmTaskActionSender } from 'main/services/qsdmTaskActionSigner';
 import { sendEventAllWindows } from 'utils/sendEventAllWindows';
@@ -18,7 +19,7 @@ import { LogLevel } from 'vendor/qsdm-chain/taskNode';
 // While a miner task runs, Hive checks that its enrollment is still on the
 // chain and enrolls again when the chain removed it.
 //
-// From block 1,190,000 the chain removes a "Use mining earnings" (deferred
+// From block 1,190,000 the chain removes a "Pay from my rewards" (deferred
 // bond) enrollment whose bond is still empty 60,480 blocks after it was made
 // (QSDM/source/pkg/mining/enrollment/deferred_prune.go). Pool-only miners
 // never fill that bond from pooled payouts, so their enrollment ends after
@@ -29,11 +30,6 @@ import { LogLevel } from 'vendor/qsdm-chain/taskNode';
 // cadence (DefaultEnrollmentPollInterval in cmd/qsdmminer-console), so Hive
 // learns of a removal as soon as the miner does, for one small GET per check.
 export const QSDM_MINER_ENROLLMENT_CHECK_MS = 30_000;
-
-export const QSDM_MINER_BOND_MODE_LABELS: Record<QsdmMinerBondMode, string> = {
-  mining_rewards: 'Use mining earnings',
-  upfront: 'Lock CELL now',
-};
 
 export const QSDM_MINER_ENROLLMENT_ENDED_MESSAGE =
   'Miner stopped: its enrollment expired. Start the miner to enroll again.';

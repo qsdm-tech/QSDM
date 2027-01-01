@@ -1,5 +1,6 @@
 import { useMutation, useQueryClient } from 'react-query';
 
+import { isQsdmMinerSystemTaskId } from 'config/qsdmSystemTasks';
 import { useOnboardingContext } from 'renderer/features/onboarding/context/onboarding-context';
 import { QueryKeys, stakeOnTask, startTask } from 'renderer/services';
 import { TaskWithStake } from 'renderer/types';
@@ -30,7 +31,8 @@ export const useRunMultipleTasks = ({
         tokenType,
       }) => {
         try {
-          if (stake > 0) {
+          // Mining needs no stake: never take one for it.
+          if (stake > 0 && !isQsdmMinerSystemTaskId(publicKey)) {
             const currentTaskStake = await window.main.getMyTaskStake({
               taskAccountPubKey: publicKey,
               revalidate: true,

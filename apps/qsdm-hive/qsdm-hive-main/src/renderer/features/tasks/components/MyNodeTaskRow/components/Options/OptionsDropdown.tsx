@@ -14,6 +14,7 @@ import Output from 'assets/svgs/output.svg';
 import PauseCircle from 'assets/svgs/pause-circle.svg';
 import PlayCircle from 'assets/svgs/play-circle.svg';
 import RefreshIcon from 'assets/svgs/Reload.svg';
+import { isQsdmMinerSystemTaskId } from 'config/qsdmSystemTasks';
 import { LoadingSpinner } from 'renderer/components';
 import { useMainAccount, useStakingAccount } from 'renderer/features';
 import { useForceArchive } from 'renderer/features/tasks/hooks/useForceArchive';
@@ -101,8 +102,12 @@ export function OptionsDropdown({
   const { data: taskStake } = useMyTaskStake(task.publicKey, task.taskType);
 
   const isTaskDelisted = !task.isActive;
+  // Mining needs no stake: a stopped miner starts again without one, and none
+  // is offered. Unstake stays, for a stake made with an older Hive.
+  const isMinerTask = isQsdmMinerSystemTaskId(task.publicKey);
   const isRunPauseButtonDisabled =
-    !task.isRunning && (!taskStake || isTaskDelisted);
+    !task.isRunning && ((!taskStake && !isMinerTask) || isTaskDelisted);
+  const isAddStakeDisabled = isTaskDelisted || isMinerTask;
   const isArchiveDisabled = task.isRunning || !!taskStake || isArchivingTask;
   const baseItemClasses = 'flex gap-2 text-white cursor-pointer group';
   const containerClasses = twMerge(
@@ -193,19 +198,22 @@ export function OptionsDropdown({
       <button
         onClick={addStake}
         className={`${baseItemClasses} ${
-          isTaskDelisted ? disabledItemClasses : ''
+          isAddStakeDisabled ? disabledItemClasses : ''
         }`}
-        disabled={isTaskDelisted}
+        disabled={isAddStakeDisabled}
       >
         <Icon
           source={CurrencyIcon}
           className={
-            isTaskDelisted
+            isAddStakeDisabled
               ? ''
               : 'transition-all duration-300 group-hover:rotate-[361deg] group-hover:scale-110'
           }
         />
         Add Stake
+        {isMinerTask && (
+          <span className={baseHintClasses}>Mining needs none</span>
+        )}
       </button>
       <button
         onClick={unstake}

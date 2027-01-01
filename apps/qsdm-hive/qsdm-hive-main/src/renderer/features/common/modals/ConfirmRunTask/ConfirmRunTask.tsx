@@ -3,6 +3,7 @@ import { create, useModal } from '@ebay/nice-modal-react';
 import React from 'react';
 
 import ExclamationMarkIcon from 'assets/svgs/exclamation-mark-icon.svg';
+import { isQsdmMinerSystemTaskId } from 'config/qsdmSystemTasks';
 import { isEmpty } from 'lodash';
 import { CellBaseUnits, TaskId, TaskPairing } from 'models';
 import { LoadingSpinner } from 'renderer/components/ui';
@@ -95,6 +96,7 @@ export const ConfirmRunTask = create<PropsType>(function ConfirmRunTask({
             isPrivate={isPrivate}
             stakeAmountToDisplay={stakeAmountToDisplay}
             ticker={ticker}
+            needsNoStake={isQsdmMinerSystemTaskId(taskId)}
             onConfirm={handleConfirm}
           />
         )}

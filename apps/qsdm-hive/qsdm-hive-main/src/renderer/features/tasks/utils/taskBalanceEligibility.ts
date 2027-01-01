@@ -6,8 +6,8 @@ type QsdmMinerEnrollmentBond = {
 
 // Whether a miner's bond comes from mining rewards, so a wallet without CELL
 // is ready to start the miner (no fee reserve). True when the network offers
-// "Use mining earnings" for a new enrollment, or when this miner's active
-// "Use mining earnings" enrollment is not fully_bonded yet: its rewards still
+// "Pay from my rewards" for a new enrollment, or when this miner's active
+// "Pay from my rewards" enrollment is not fully_bonded yet: its rewards still
 // fill the bond, so the wallet may stay empty. Once fully_bonded, the rewards
 // are spendable again and only the network offer counts.
 export const isQsdmMinerBondFromRewards = ({
