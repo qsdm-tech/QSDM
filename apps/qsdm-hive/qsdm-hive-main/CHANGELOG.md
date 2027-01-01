@@ -7,6 +7,7 @@
 - When the miner cannot start, Hive says why in plain words, for example that the NVIDIA driver is too old, that the graphics card is not supported, or that an antivirus program blocked the miner. The technical details follow below and in the log.
 - Available Tasks leaves out the three Edge Worker tasks while the wallet cannot pay their stake. Searching for them still shows them.
 - Browser wallet extension: Hive now carries the whole extension 0.7.0, not only a part of it.
+- Edge Relay: a worker can only complete a job that was leased to it. A result sent for another worker's job is refused, and that job stays with its worker.
 - Native programs: `qsdmcli`, the miner, the CUDA solver, the Edge agent and Edge control (1.3.8) are built from this release's source; the wallet host and the Edge GPU helper are the same files as in Hive 1.4.32.
 
 ## [1.4.32]
