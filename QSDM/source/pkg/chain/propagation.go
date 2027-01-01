@@ -556,12 +556,14 @@ func (bp *BlockPropagator) handleBlockRequest(msg BlockP2PMessage, author string
 	if provider == nil || topic == nil {
 		return
 	}
-	if !budget.allow(author) {
-		return
-	}
+	// Read the request first: one that cannot be answered must not spend what
+	// the other peers' requests need.
 	var request BlockRequest
 	if err := json.Unmarshal(msg.Payload, &request); err != nil {
-		log.Printf("[block-prop] bad block request payload: %v", err)
+		budget.forfeit(author)
+		return
+	}
+	if !budget.allow(author) {
 		return
 	}
 	if request.To < request.From {

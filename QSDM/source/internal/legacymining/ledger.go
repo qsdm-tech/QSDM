@@ -59,7 +59,7 @@ type LedgerConfig struct {
 // chain.DefaultEmissionSchedule with no flat override (d7 blockdriver.go
 // rewardCellForHeight): BlockRewardDust(height) / DustPerCell.
 func DefaultRewardCell(height uint64) float64 {
-	return float64(chain.DefaultEmissionSchedule().BlockRewardDust(height)) / float64(chain.DustPerCell)
+	return float64(chain.DefaultEmissionSchedule().RewardDustAt(height)) / float64(chain.DustPerCell)
 }
 
 // AuditTxFamilies is I7 (§6.4): it returns every tx of blk that is not a
@@ -87,6 +87,16 @@ func DefaultRewardCell(height uint64) float64 {
 // accounts, the pool's carry account and members, never the funder. Without
 // this case a node's own PULSE settlement would FREEZE mining, as a task action
 // did before task actions were admitted.
+//
+// QSDM-20 token txs (chain.QSDM20ContractID, "qsdm/token/v1") are admitted in a
+// block at or above the QSDM-20 activation height (chain.QSDM20ActiveAt, the
+// node's configured height; 0 = never), and stay a violation below it, where
+// no node applies them. The applier plans the token change, then charges the
+// fee and bumps the sender's nonce in one step, and commits the token change
+// only after that, so a refused token tx leaves no trace. They cannot touch the
+// funder: a token tx moves no CELL, has no recipient, and its sender is
+// hex(sha256(ML-DSA key)). Without this case a producer's first token tx would
+// FREEZE mining, as a task action did before task actions were admitted.
 //
 // AuditTxFamilies is the strict audit (TxFamilyPolicy{}); see
 // AuditTxFamiliesWith for the enrollment family.
@@ -129,6 +139,7 @@ func AuditTxFamiliesWith(blk *chain.Block, policy TxFamilyPolicy) []FamilyViolat
 		case tx.ContractID == chain.WalletTransferContractID:
 		case tx.ContractID == chain.TaskContractID:
 		case tx.ContractID == chain.PulseContractID:
+		case tx.ContractID == chain.QSDM20ContractID && chain.QSDM20ActiveAt(blk.Height):
 		case policy.Enrollment && tx.ContractID == enrollment.SignedContractID:
 		default:
 			out = append(out, FamilyViolation{TxID: tx.ID, ContractID: tx.ContractID})
@@ -699,7 +710,9 @@ func (l *PayoutLedger) OnDurableBlock(blk *chain.Block, local bool) error {
 		}
 		l.totals.Emitted += r.tx.Amount
 		if l.v2 {
-			l.epochCell[chain.PulseOwnerOf(r.tx.Recipient)] += r.tx.Amount
+			// The owner of a PULSE escrow reward is its member; from the network-rewards
+			// height the cap counts the miner's 85 % only (OwnerCapCountedCell).
+			l.epochCell[chain.PulseOwnerOf(r.tx.Recipient)] += chain.OwnerCapCountedCell(blk.Height, r.tx.Amount)
 		}
 	}
 	for owner := range touched {

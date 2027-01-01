@@ -696,6 +696,7 @@ func (a *GovApplier) promoteAuthorityPending(currentHeight uint64) {
 	postCount := len(a.authoritySet)
 	a.authorityMu.Unlock()
 
+	removed := false
 	for _, prop := range due {
 		// Republish authority-rotation events outside the
 		// authorityMu critical section so subscribers can
@@ -728,10 +729,13 @@ func (a *GovApplier) promoteAuthorityPending(currentHeight uint64) {
 			Memo:            firstNonEmptyMemo(prop.Voters),
 		})
 		// On a successful remove, drop that authority's
-		// votes from every open proposal and re-evaluate
-		// whether any of those crossed under the smaller
-		// threshold.
+		// votes from every open proposal. The votes are
+		// counted again only after every removal of this
+		// batch has dropped its votes: a proposal must not
+		// cross on the vote of an authority that is removed
+		// at the same height.
 		if prop.Op == chainparams.AuthorityOpRemove {
+			removed = true
 			abandoned := a.AuthorityVotes.DropVotesByAuthority(prop.Address)
 			for _, ap := range abandoned {
 				if len(ap.Voters) == 0 {
@@ -746,21 +750,25 @@ func (a *GovApplier) promoteAuthorityPending(currentHeight uint64) {
 					})
 				}
 			}
-			newlyCrossed := a.AuthorityVotes.RecomputeCrossed(postCount, currentHeight)
-			for _, nc := range newlyCrossed {
-				metrics().RecordGovAuthorityCrossed(string(nc.Op))
-				a.publisher().PublishGovAuthority(GovAuthorityEvent{
-					Kind:            GovAuthorityEventStaged,
-					Height:          currentHeight,
-					Op:              string(nc.Op),
-					Address:         nc.Address,
-					EffectiveHeight: nc.EffectiveHeight,
-					Voters:          voterAddrs(nc.Voters),
-					Threshold:       chainparams.AuthorityThreshold(postCount),
-					AuthorityCount:  postCount,
-				})
-			}
 		}
+	}
+	if !removed {
+		return
+	}
+	// Did any open proposal cross under the smaller threshold?
+	newlyCrossed := a.AuthorityVotes.RecomputeCrossed(postCount, currentHeight)
+	for _, nc := range newlyCrossed {
+		metrics().RecordGovAuthorityCrossed(string(nc.Op))
+		a.publisher().PublishGovAuthority(GovAuthorityEvent{
+			Kind:            GovAuthorityEventStaged,
+			Height:          currentHeight,
+			Op:              string(nc.Op),
+			Address:         nc.Address,
+			EffectiveHeight: nc.EffectiveHeight,
+			Voters:          voterAddrs(nc.Voters),
+			Threshold:       chainparams.AuthorityThreshold(postCount),
+			AuthorityCount:  postCount,
+		})
 	}
 }
 

@@ -27,6 +27,17 @@ const qsdmTaskActionLogPathEnv = "QSDM_TASK_ACTION_LOG_PATH"
 // log's file path on the node.
 const qsdmTaskActionLogSource = "operator-action-log"
 
+// taskActionLogSourceLabel names where a public task response comes from
+// without the server's file path: a label such as qsdmTaskChainSource
+// ("chain") is kept, a file path becomes qsdmTaskActionLogSource, and empty
+// stays empty.
+func taskActionLogSourceLabel(source string) string {
+	if source == "" || source == qsdmTaskChainSource {
+		return source
+	}
+	return qsdmTaskActionLogSource
+}
+
 var qsdmTaskActionLogMu sync.Mutex
 
 type qsdmTaskActionSubmitterHolder struct {

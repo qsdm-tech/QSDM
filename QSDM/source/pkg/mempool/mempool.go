@@ -2,6 +2,7 @@ package mempool
 
 import (
 	"container/heap"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -68,8 +69,17 @@ type Mempool struct {
 	bySender     map[string]map[string]*Tx // sender -> tx ID -> *Tx, for SenderTxs
 	cfg          Config
 	admitErr     func(*Tx) error // optional admission gate (e.g. POL); if non-nil, Add returns its error
-	stopCh       chan struct{}
-	wg           sync.WaitGroup
+	// conflictKeys, when set, names a transaction's conflict keys
+	// (SetConflictKeys). Each entry keeps the keys it got when the pool
+	// took it, so they leave with the entry. Guarded by mu.
+	conflictKeys func(*Tx) []string
+	// seq counts admissions (Add, AddCapped, AddCappedFrom and
+	// RestoreTransactions); each entry keeps the value it got. It records the
+	// admission order, which breaks exact ties in the block order
+	// (chain/block_budget.go). Guarded by mu.
+	seq    uint64
+	stopCh chan struct{}
+	wg     sync.WaitGroup
 }
 
 // New creates a mempool with the given config.
@@ -107,6 +117,54 @@ func (m *Mempool) SetAdmissionChecker(fn func(*Tx) error) {
 	m.admitErr = fn
 }
 
+// ErrConflictPending: the pool refused a transaction because one of its
+// conflict keys is a key of a transaction already pending (SetConflictKeys).
+var ErrConflictPending = errors.New("mempool: a pending transaction has the same conflict key")
+
+// SetConflictKeys sets an optional function that names a transaction's
+// conflict keys. Add, AddCapped and AddCappedFrom call it once the admission
+// checker has passed, and refuse a transaction with ErrConflictPending when
+// a transaction already pending has one of the same keys. The check is a
+// scan under the pool lock, so concurrent callers cannot get past it
+// together, and the keys leave the pool with their entry, whatever way it
+// leaves. RestoreTransactions records keys but refuses nothing. The function
+// runs under the pool lock: it must not call the pool. nil turns it off.
+// (The QSDM-20 name rule uses it: chain.QSDM20NameConflictKeys.)
+func (m *Mempool) SetConflictKeys(fn func(*Tx) []string) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.conflictKeys = fn
+}
+
+// keysOfLocked returns tx's conflict keys, or nil without a key function.
+func (m *Mempool) keysOfLocked(tx *Tx) []string {
+	if m.conflictKeys == nil {
+		return nil
+	}
+	return m.conflictKeys(tx)
+}
+
+// conflictLocked returns the ID of a pending transaction that has one of
+// keys.
+func (m *Mempool) conflictLocked(keys []string) (string, bool) {
+	if len(keys) == 0 {
+		return "", false
+	}
+	for _, e := range m.pq {
+		for _, have := range e.keys {
+			for _, k := range keys {
+				if have == k {
+					return e.tx.ID, true
+				}
+			}
+		}
+	}
+	return "", false
+}
+
 // Start begins background eviction of stale transactions.
 func (m *Mempool) Start() {
 	m.wg.Add(1)
@@ -131,8 +189,42 @@ func (m *Mempool) Stop() {
 	m.wg.Wait()
 }
 
+// ErrContractQueueFull: AddCapped refused tx because its contract already
+// has contractMax transactions pending.
+var ErrContractQueueFull = errors.New("mempool: contract queue is full")
+
+// ErrOriginQueueFull: AddCappedFrom refused tx because originMax
+// transactions of its contract added from the same origin are pending.
+var ErrOriginQueueFull = errors.New("mempool: origin queue is full")
+
 // Add inserts a transaction. If the pool is full, evicts the lowest-fee tx if the new one pays more.
-func (m *Mempool) Add(tx *Tx) error {
+func (m *Mempool) Add(tx *Tx) error { return m.add(tx, 0, "", 0) }
+
+// AddCapped is Add with one more refusal: when contractMax > 0 and the pool
+// already holds contractMax transactions of tx.ContractID, it returns
+// ErrContractQueueFull. The count is taken under the pool lock, so
+// concurrent callers cannot get past it together. A duplicate or a taken
+// sender nonce is reported first, as by Add, and the admission checker
+// never runs for a refused transaction.
+func (m *Mempool) AddCapped(tx *Tx, contractMax int) error { return m.add(tx, contractMax, "", 0) }
+
+// AddCappedFrom is AddCapped with one more refusal, checked after the
+// contract count: when origin is not "" and originMax > 0, and the pool
+// already holds originMax transactions of tx.ContractID added from origin,
+// it returns ErrOriginQueueFull. origin is the caller's name for where tx
+// came from (the token submit route passes the client address); the pool
+// keeps it with the entry until tx leaves. Like the contract count, the
+// origin count is a scan under the pool lock, so it cannot drift and
+// concurrent callers cannot get past it together. Add, AddCapped and
+// RestoreTransactions record no origin, so their transactions never count
+// against one.
+func (m *Mempool) AddCappedFrom(tx *Tx, contractMax int, origin string, originMax int) error {
+	return m.add(tx, contractMax, origin, originMax)
+}
+
+// add is Add, AddCapped when contractMax > 0, and AddCappedFrom when origin
+// is not "" and originMax > 0.
+func (m *Mempool) add(tx *Tx, contractMax int, origin string, originMax int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -142,11 +234,22 @@ func (m *Mempool) Add(tx *Tx) error {
 	if existingID, exists := m.pendingNonceLocked(tx); exists {
 		return fmt.Errorf("%w: sender=%s nonce=%d tx_id=%s", ErrNonceAlreadyPending, tx.Sender, tx.Nonce, existingID)
 	}
+	if contractMax > 0 && m.countContractLocked(tx.ContractID) >= contractMax {
+		return fmt.Errorf("%w: %d %s transactions pending", ErrContractQueueFull, contractMax, tx.ContractID)
+	}
+	if originMax > 0 && origin != "" && m.countOriginLocked(tx.ContractID, origin) >= originMax {
+		return fmt.Errorf("%w: %d %s transactions pending from one origin", ErrOriginQueueFull, originMax, tx.ContractID)
+	}
 
 	if m.admitErr != nil {
 		if err := m.admitErr(tx); err != nil {
 			return err
 		}
+	}
+
+	keys := m.keysOfLocked(tx)
+	if id, taken := m.conflictLocked(keys); taken {
+		return fmt.Errorf("%w: tx_id=%s", ErrConflictPending, id)
 	}
 
 	if tx.AddedAt.IsZero() {
@@ -168,12 +271,38 @@ func (m *Mempool) Add(tx *Tx) error {
 		m.removeLocked(lowest.ID)
 	}
 
-	entry := &txEntry{tx: tx, index: -1}
+	m.seq++
+	entry := &txEntry{tx: tx, index: -1, size: EncodedSize(tx), seq: m.seq, origin: origin, keys: keys}
 	heap.Push(&m.pq, entry)
 	m.lookup[tx.ID] = tx
 	m.trackNonceLocked(tx)
 
 	return nil
+}
+
+// countContractLocked counts pending transactions of contractID (at most
+// MaxSize map entries). It keeps no counter, so it cannot drift.
+func (m *Mempool) countContractLocked(contractID string) int {
+	n := 0
+	for _, p := range m.lookup {
+		if p.ContractID == contractID {
+			n++
+		}
+	}
+	return n
+}
+
+// countOriginLocked counts pending transactions of contractID added from
+// origin (at most MaxSize entries). Like countContractLocked it keeps no
+// counter, so it cannot drift.
+func (m *Mempool) countOriginLocked(contractID, origin string) int {
+	n := 0
+	for _, e := range m.pq {
+		if e.origin == origin && e.tx.ContractID == contractID {
+			n++
+		}
+	}
+	return n
 }
 
 // RestoreTransactions re-inserts transactions after a failed speculative block build.
@@ -210,7 +339,8 @@ func (m *Mempool) RestoreTransactions(txs []*Tx) {
 			}
 			m.removeLocked(lowest.ID)
 		}
-		entry := &txEntry{tx: tx, index: -1}
+		m.seq++
+		entry := &txEntry{tx: tx, index: -1, size: EncodedSize(tx), seq: m.seq, keys: m.keysOfLocked(tx)}
 		heap.Push(&m.pq, entry)
 		m.lookup[tx.ID] = tx
 		m.trackNonceLocked(tx)
@@ -404,11 +534,90 @@ func (m *Mempool) Stats() map[string]interface{} {
 	}
 }
 
+// Candidate is a pending transaction as block production sees it: Size is
+// EncodedSize(Tx), computed once when the pool took it; Seq orders
+// admissions (lower is earlier).
+type Candidate struct {
+	Tx   *Tx
+	Size int
+	Seq  uint64
+}
+
+// Pending returns every pending transaction, in no particular order. It
+// removes nothing.
+func (m *Mempool) Pending() []Candidate {
+	if m == nil {
+		return nil
+	}
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make([]Candidate, 0, len(m.pq))
+	for _, e := range m.pq {
+		out = append(out, Candidate{Tx: e.tx, Size: e.size, Seq: e.seq})
+	}
+	return out
+}
+
+// RemoveTxs drops each of txs that is still pending (the same *Tx, not just
+// the same ID) in one pass over the pool, and returns how many it dropped.
+func (m *Mempool) RemoveTxs(txs []*Tx) int {
+	if m == nil || len(txs) == 0 {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	drop := make(map[*Tx]struct{}, len(txs))
+	for _, tx := range txs {
+		if tx != nil && m.lookup[tx.ID] == tx {
+			drop[tx] = struct{}{}
+		}
+	}
+	if len(drop) == 0 {
+		return 0
+	}
+	kept := m.pq[:0]
+	for _, e := range m.pq {
+		if _, ok := drop[e.tx]; !ok {
+			kept = append(kept, e)
+		}
+	}
+	for i := len(kept); i < len(m.pq); i++ {
+		m.pq[i] = nil
+	}
+	m.pq = kept
+	for i, e := range m.pq {
+		e.index = i
+	}
+	heap.Init(&m.pq)
+	for tx := range drop {
+		delete(m.lookup, tx.ID)
+		m.untrackNonceLocked(tx)
+	}
+	return len(drop)
+}
+
+// EncodedSize is len(json.Marshal(tx)): exactly the bytes tx takes inside a
+// block's JSON (a chain.Block encodes its transactions the same way), not
+// counting the separating comma. It is 0 when tx cannot be encoded (a
+// non-finite amount or fee); block production then tries the tx and the
+// tx rules refuse it, as before.
+func EncodedSize(tx *Tx) int {
+	b, err := json.Marshal(tx)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
 // --- priority queue internals ---
 
 type txEntry struct {
-	tx    *Tx
-	index int
+	tx     *Tx
+	index  int
+	size   int      // EncodedSize(tx), set when the pool took tx
+	seq    uint64   // admission order (Mempool.seq)
+	origin string   // AddCappedFrom's origin; "" for every other way in
+	keys   []string // conflict keys (SetConflictKeys), set when the pool took tx
 }
 
 type txPQ []*txEntry

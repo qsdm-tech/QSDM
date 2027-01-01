@@ -61,7 +61,7 @@ func IssuanceRuleActiveAt(h uint64) bool { return RC1120RulesActiveAt(h) }
 // CELL, exactly as the producer computes it (blockdriver rewardCellForHeight,
 // legacymining.DefaultRewardCell).
 func ScheduledRewardCell(height uint64) float64 {
-	return float64(DefaultEmissionSchedule().BlockRewardDust(height)) / float64(DustPerCell)
+	return float64(DefaultEmissionSchedule().RewardDustAt(height)) / float64(DustPerCell)
 }
 
 // isFunderHeartbeat is the driver's heartbeat shape.

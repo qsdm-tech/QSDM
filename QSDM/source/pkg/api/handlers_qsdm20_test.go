@@ -289,8 +289,8 @@ func TestQSDM20SubmitRefusals(t *testing.T) {
 		http.StatusUnprocessableEntity, "only the token's issuer")
 	bad := createAction("lower", "1", "1", chain.QSDM20MintNone, "")
 	bad.Symbol = "lower"
-	expect("zero fee", r.submit(alice.request(t, r.nonce(alice), 0, transfer)), http.StatusUnprocessableEntity, "100 dust minimum")
-	expect("fee of 99 dust", r.submit(alice.request(t, r.nonce(alice), 99, transfer)), http.StatusUnprocessableEntity, "100 dust minimum")
+	expect("zero fee", r.submit(alice.request(t, r.nonce(alice), 0, transfer)), http.StatusUnprocessableEntity, "the floor is 100 dust")
+	expect("fee of 99 dust", r.submit(alice.request(t, r.nonce(alice), 99, transfer)), http.StatusUnprocessableEntity, "the floor is 100 dust")
 	expect("bad symbol", r.submit(alice.request(t, r.nonce(alice), 100, bad)), http.StatusUnprocessableEntity, "symbol")
 	expect("fee with no CELL value", r.submit(alice.request(t, r.nonce(alice), math.MaxUint64, transfer)), http.StatusUnprocessableEntity, "fee")
 

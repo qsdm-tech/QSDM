@@ -211,6 +211,9 @@ type BlockProducer struct {
 	// TipHeight() returns 0 as a floor) from "tip height is
 	// zero" (true, genesis sealed). Atomic so reads are lock-free.
 	tipHeightSet atomic.Bool
+	// taskAdmissionView is the task store that mempool admission reads
+	// (task_admission.go); nil refuses nothing.
+	taskAdmissionView atomic.Pointer[taskAdmissionViewBox]
 	// poeHist indexes the transaction IDs of the last
 	// poe.ParentWindowBlocks blocks of chain, for the Proof-of-
 	// Entanglement parent rules (poe.go). Built only while a PoE
@@ -230,6 +233,11 @@ type BlockProducer struct {
 	// checks against the rc1120 rules before they bind (rc1120_shadow.go);
 	// 0, the default, is off.
 	rc1120ShadowFrom atomic.Uint64
+	// qsdm20NamePolicyOff turns the QSDM-20 name rule off in
+	// ProduceBlockLead (qsdm20_names.go). Only tests set it, to make a block
+	// that a producer without the rule would make; nothing in production
+	// can.
+	qsdm20NamePolicyOff bool
 }
 
 // ProducerConfig configures the block producer.
@@ -315,7 +323,32 @@ func (bp *BlockProducer) SetSealGuard(fn func() error) {
 // When SetPreSealBFTRound is configured with an *AccountStore applier, txs are applied to a clone first,
 // the hook commits BFT for the pending height, then the same txs are applied to the live store and the
 // block is appended. Otherwise BFT is driven only after append via OnSealed.
-func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
+func (bp *BlockProducer) ProduceBlock() (*Block, error) { return bp.produceBlock(nil, false) }
+
+// ProduceBlockLead seals a block whose first transactions are lead, in
+// order. These are the block driver's heartbeat or reward transactions.
+// They never enter the mempool, so a full pool, a pending transaction with
+// the same ID or fee-paying traffic cannot keep them out. A pending
+// transaction that carries a lead transaction's ID leaves the mempool with
+// no receipt and is never tried (selectLedLocked).
+//
+// Pending mempool transactions follow, in orderBlockCandidates order. They
+// are tried within MaxTxPerBlock (lead included), BlockPoolTxBudgetBytes
+// and QSDM20MaxTxsPerBlock (block_budget.go). They stay in the mempool while
+// the block is built. Those tried (applied, or failed with a TxFailed
+// receipt) leave it once the block is appended. The others stay exactly as
+// they were: no receipt, the same AddedAt, the same nonce slot.
+//
+// Errors are ProduceBlock's. On an error the mempool keeps everything it
+// held, except transactions whose ID a receipt already owns or a lead
+// transaction carries.
+func (bp *BlockProducer) ProduceBlockLead(lead []*mempool.Tx) (*Block, error) {
+	return bp.produceBlock(lead, true)
+}
+
+// produceBlock is ProduceBlock (led false: the lead is ignored) and
+// ProduceBlockLead (led true).
+func (bp *BlockProducer) produceBlock(lead []*mempool.Tx, led bool) (block *Block, err error) {
 	bp.sealLifecycleMu.Lock()
 	defer bp.sealLifecycleMu.Unlock()
 
@@ -388,22 +421,34 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 		return nil, err
 	}
 
-	txs := bp.pool.Drain(bp.maxTxBlock)
-	// A drained transaction whose ID already belongs to a committed one (or to
-	// a failed one of another contract) is discarded without a receipt, so the
-	// receipt that owns the ID stays (txid_unique.go).
-	txs = dropReceiptCollisions(txs, bp.appendReceipts)
-	if len(txs) == 0 {
-		return nil, fmt.Errorf("no transactions to include")
-	}
-	orderSenderNonces(txs)
-
 	var prevHash string
 	var height uint64
 	if len(bp.chain) > 0 {
 		last := bp.chain[len(bp.chain)-1]
 		prevHash = last.Hash
 		height = last.Height + 1
+	}
+	var txs []*mempool.Tx
+	var budget *blockBudget // nil: ProduceBlock, exactly as before
+	if led {
+		txs, budget = bp.selectLedLocked(lead, height)
+	} else {
+		txs = bp.pool.Drain(bp.maxTxBlock)
+		// A drained transaction whose ID already belongs to a committed one (or to
+		// a failed one of another contract) is discarded without a receipt, so the
+		// receipt that owns the ID stays (txid_unique.go).
+		txs = dropReceiptCollisions(txs, bp.appendReceipts)
+		orderSenderNonces(txs)
+	}
+	if len(txs) == 0 {
+		return nil, fmt.Errorf("no transactions to include")
+	}
+	// ProduceBlockLead takes nothing out of the mempool, and its lead was
+	// never in it, so only ProduceBlock has a batch to put back.
+	restore := func() {
+		if budget == nil {
+			bp.pool.RestoreTransactions(txs)
+		}
 	}
 
 	var included []*mempool.Tx
@@ -429,6 +474,12 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 	// fee) is dropped with a TxFailed receipt, so this node never seals a
 	// block its followers refuse. Inert below the activation height.
 	txScope := newTxRuleScope(height)
+	// The QSDM-20 name rule (qsdm20_names.go): from the activation height a
+	// create whose symbol or name breaks the rule, or looks the same as a
+	// token in the state or as a create earlier in this block, is left out
+	// with a TxFailed receipt. Producer policy for ProduceBlockLead only:
+	// followers check no name.
+	nameScope := bp.newQSDM20NameScopeLocked(height, led)
 
 	setStateRootHeight(bp.applier, height)
 	if bp.preSealBFTRound != nil {
@@ -443,7 +494,10 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 		// this path needs.
 		spec := bp.applier.(ChainReplayApplier).ChainReplayClone()
 		setStateRootHeight(spec, height)
-		for _, tx := range txs {
+		for i, tx := range txs {
+			if budget != nil && !budget.admit(i, tx) {
+				continue
+			}
 			if err := poeScope.check(tx); err != nil {
 				poeStats.recordReject(err)
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
@@ -457,19 +511,30 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
+			if err := nameScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
 			if err := spec.ApplyTx(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
 			poeScope.include(tx)
 			issScope.include(tx)
+			nameScope.include(tx)
+			if budget != nil {
+				budget.charge(i, tx)
+			}
 			outcomes = append(outcomes, localTxOutcome{Tx: tx})
 			included = append(included, tx)
 			totalFees += tx.Fee
 			totalGas += tx.GasLimit
 		}
 		if len(included) == 0 {
-			bp.pool.RestoreTransactions(txs)
+			restore()
+			if budget != nil && budget.tried == 0 {
+				return nil, fmt.Errorf("no transactions to include")
+			}
 			return nil, fmt.Errorf("all transactions failed state application")
 		}
 		setStateRootHeight(spec, height)
@@ -487,23 +552,26 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 		}
 		tentative.Hash = computeBlockHash(tentative)
 		if err := bp.preSealBFTRound(tentative); err != nil {
-			bp.pool.RestoreTransactions(txs)
+			restore()
 			return nil, err
 		}
 		setStateRootHeight(bp.applier, height)
 		for _, tx := range included {
 			if err := bp.applier.ApplyTx(tx); err != nil {
-				bp.pool.RestoreTransactions(txs)
+				restore()
 				return nil, fmt.Errorf("chain: live apply after pre-seal failed on %s: %w", tx.ID, err)
 			}
 		}
 		setStateRootHeight(bp.applier, height)
 		if got := bp.applier.StateRoot(); got != stateRoot {
-			bp.pool.RestoreTransactions(txs)
+			restore()
 			return nil, fmt.Errorf("chain: state root mismatch after pre-seal (live %s vs spec %s)", got, stateRoot)
 		}
 	} else {
-		for _, tx := range txs {
+		for i, tx := range txs {
+			if budget != nil && !budget.admit(i, tx) {
+				continue
+			}
 			if err := poeScope.check(tx); err != nil {
 				poeStats.recordReject(err)
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
@@ -517,19 +585,30 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
+			if err := nameScope.check(tx); err != nil {
+				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
+				continue
+			}
 			if err := bp.applier.ApplyTx(tx); err != nil {
 				outcomes = append(outcomes, localTxOutcome{Tx: tx, ApplyErr: err})
 				continue
 			}
 			poeScope.include(tx)
 			issScope.include(tx)
+			nameScope.include(tx)
+			if budget != nil {
+				budget.charge(i, tx)
+			}
 			outcomes = append(outcomes, localTxOutcome{Tx: tx})
 			included = append(included, tx)
 			totalFees += tx.Fee
 			totalGas += tx.GasLimit
 		}
 		if len(included) == 0 {
-			bp.pool.RestoreTransactions(txs)
+			restore()
+			if budget != nil && budget.tried == 0 {
+				return nil, fmt.Errorf("no transactions to include")
+			}
 			return nil, fmt.Errorf("all transactions failed state application")
 		}
 		setStateRootHeight(bp.applier, height)
@@ -557,13 +636,18 @@ func (bp *BlockProducer) ProduceBlock() (block *Block, err error) {
 	// that disagrees with the signing key cannot be sealed.
 	if sealSigner != nil {
 		if err := SignBlock(block, sealSigner); err != nil {
-			bp.pool.RestoreTransactions(txs)
+			restore()
 			return nil, fmt.Errorf("chain: sign produced block: %w", err)
 		}
 	}
 
 	bp.shareWithTipLocked(block)
 	bp.chain = append(bp.chain, block)
+	if budget != nil {
+		// The block holds what applied and the receipts record what failed:
+		// both leave the pool now. Transactions not tried stay as they were.
+		bp.pool.RemoveTxs(budget.consumed)
+	}
 	bp.foldPoEHistoryLocked(block)
 	bp.tipHeight.Store(block.Height)
 	bp.tipHeightSet.Store(true)
@@ -686,13 +770,20 @@ func storeProduceBlockReceipts(rs *ReceiptStore, blk *Block, outcomes []localTxO
 }
 
 // storeExternalAppendReceipts emits one receipt per non-nil tx by replaying blk.Transactions in order from
-// preBlock (the live applier snapshot before this block was applied). Matches ProduceBlockWithReceipts:
-// trial apply on a clone, then advance sequential state only on success; failed txs get TxFailed logs only.
+// preBlock (the live applier snapshot before this block was applied). A failed tx gets TxFailed logs only and
+// does not advance the sequential state.
+//
+// Each tx is applied once, straight to the sequential copy. This used to copy the whole state before every tx (a
+// trial apply), so a block of N txs cost N copies of every store on every follower, and a flood of cheap txs could
+// push a follower past the block interval. The trial bought nothing: the only caller,
+// TryAppendExternalBlock, has already replayed the same txs from the same state, so they all apply. Should one fail
+// anyway, the sequential copy is rebuilt from preBlock and the txs applied so far, exactly as the trial left it.
 func storeExternalAppendReceipts(rs *ReceiptStore, blk *Block, preBlock ChainReplayApplier, now time.Time) {
 	if rs == nil || blk == nil || preBlock == nil {
 		return
 	}
 	sequential := preBlock.ChainReplayClone()
+	var applied []*mempool.Tx
 	for i, tx := range blk.Transactions {
 		if tx == nil {
 			continue
@@ -706,8 +797,11 @@ func storeExternalAppendReceipts(rs *ReceiptStore, blk *Block, preBlock ChainRep
 			Timestamp:    now,
 			IndexInBlock: i,
 		}
-		trial := sequential.ChainReplayClone()
-		if err := trial.ApplyTx(tx); err != nil {
+		if err := sequential.ApplyTx(tx); err != nil {
+			sequential = preBlock.ChainReplayClone()
+			for _, done := range applied {
+				_ = sequential.ApplyTx(done)
+			}
 			receipt.Status = ReceiptFailed
 			receipt.Error = err.Error()
 			failData := map[string]interface{}{"error": err.Error()}
@@ -716,17 +810,7 @@ func storeExternalAppendReceipts(rs *ReceiptStore, blk *Block, preBlock ChainRep
 			rs.Store(receipt)
 			continue
 		}
-		if err := sequential.ApplyTx(tx); err != nil {
-			receipt.Status = ReceiptFailed
-			receipt.Error = err.Error()
-			seqFail := map[string]interface{}{
-				"error": fmt.Sprintf("sequential apply after successful trial: %v", err),
-			}
-			applyReceiptContractFromTx(receipt, tx, seqFail)
-			receipt.Logs = []LogEntry{{Topic: "TxFailed", Data: seqFail, Index: 0}}
-			rs.Store(receipt)
-			return
-		}
+		applied = append(applied, tx)
 		receipt.Status = ReceiptSuccess
 		okData := map[string]interface{}{
 			"sender": tx.Sender, "recipient": tx.Recipient, "amount": tx.Amount,

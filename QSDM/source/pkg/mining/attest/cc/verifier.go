@@ -346,22 +346,6 @@ func (v *Verifier) VerifyAttestation(p mining.Proof, now time.Time) error {
 			-age, v.allowedFutureSkew, mining.ErrAttestationStale)
 	}
 
-	// Step 7: replay cache. Keyed on (device_uuid, nonce) —
-	// distinct from the HMAC path which keys on (node_id,
-	// nonce). The CC path has no node_id; the GPU UUID is
-	// the strongest stable identity. We claim AFTER the
-	// preceding checks pass so half-failing proofs don't burn a
-	// nonce. The check and the claim are one atomic TryRecord,
-	// so concurrent submissions sharing a nonce cannot all pass.
-	if v.nonceStore != nil {
-		var nonceBuf [32]byte
-		copy(nonceBuf[:], innerNonce)
-		if !v.nonceStore.TryRecord(b.DeviceUUID, nonceBuf, now) {
-			return fmt.Errorf("cc: nonce already used by device %s: %w",
-				b.DeviceUUID, mining.ErrAttestationNonceMismatch)
-		}
-	}
-
 	// Step 8: PCR floor. Lex-compare with dotted-numeric
 	// awareness so "535.86.10" beats "535.86.9" the way an
 	// operator expects, not the way naive string compare
@@ -429,6 +413,24 @@ func (v *Verifier) VerifyAttestation(p mining.Proof, now time.Time) error {
 			// multiple wrap.
 			return fmt.Errorf("cc: arch consistency: %w: %w",
 				err, mining.ErrAttestationSignatureInvalid)
+		}
+	}
+
+	// Step 7 (runs last): replay cache. Keyed on (device_uuid, nonce) —
+	// distinct from the HMAC path which keys on (node_id,
+	// nonce). The CC path has no node_id; the GPU UUID is
+	// the strongest stable identity. It comes after every other check: a
+	// proof refused by any check above must not claim the nonce,
+	// or an altered copy (gpu_arch is outside the signed bundle)
+	// would block the honest one. The check and the claim are one
+	// atomic TryRecord, so concurrent submissions sharing a nonce
+	// cannot all pass.
+	if v.nonceStore != nil {
+		var nonceBuf [32]byte
+		copy(nonceBuf[:], innerNonce)
+		if !v.nonceStore.TryRecord(b.DeviceUUID, nonceBuf, now) {
+			return fmt.Errorf("cc: nonce already used by device %s: %w",
+				b.DeviceUUID, mining.ErrAttestationNonceMismatch)
 		}
 	}
 

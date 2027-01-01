@@ -349,3 +349,55 @@ func TestGovApplier_AuthorityVote_FeeBurnedOnAccept(t *testing.T) {
 		t.Errorf("fee not debited: pre=%v post=%v", pre, postAcc.Balance)
 	}
 }
+
+// Two removals that take effect together: an old proposal must not cross on the
+// vote of the authority that the second one removes. Both orders of the names
+// are tried, because the batch is processed in address order.
+func TestGovApplier_BatchedRemovals_DropEveryRemovedVoteFirst(t *testing.T) {
+	for _, stale := range []string{"y", "z"} {
+		r := buildAuthRig(t, []string{"a", "b", "c", "y", "z"})
+		nonce := map[string]uint64{}
+		vote := func(who string, op chainparams.AuthorityOp, addr string, eff, now uint64) {
+			t.Helper()
+			id := who + "-" + string(op) + "-" + addr
+			if err := r.applier.ApplyGovTx(authTx(who, id, nonce[who], op, addr, eff, ""), now); err != nil {
+				t.Fatalf("%s: %v", id, err)
+			}
+			nonce[who]++
+		}
+		vote("a", chainparams.AuthorityOpAdd, "outsider", 20, 10)
+		vote(stale, chainparams.AuthorityOpAdd, "outsider", 20, 10)
+		for _, who := range []string{"a", "b", "c"} {
+			vote(who, chainparams.AuthorityOpRemove, "y", 30, 25)
+			vote(who, chainparams.AuthorityOpRemove, "z", 30, 25)
+		}
+		r.applier.PromotePending(30)
+		r.applier.PromotePending(31)
+		if got := r.applier.AuthorityList(); len(got) != 3 || got[0] != "a" || got[1] != "b" || got[2] != "c" {
+			t.Fatalf("old vote of %s: authorities %v, want [a b c]", stale, got)
+		}
+	}
+}
+
+// Votes of authorities that stay still count under the smaller threshold.
+func TestGovApplier_Removal_LetsARemainingMajorityCross(t *testing.T) {
+	r := buildAuthRig(t, []string{"a", "b", "c", "z"})
+	n := map[string]uint64{}
+	vote := func(who string, op chainparams.AuthorityOp, addr string, eff, now uint64) {
+		t.Helper()
+		if err := r.applier.ApplyGovTx(authTx(who, who+string(op)+addr, n[who], op, addr, eff, ""), now); err != nil {
+			t.Fatal(err)
+		}
+		n[who]++
+	}
+	vote("a", chainparams.AuthorityOpAdd, "new", 20, 10)
+	vote("b", chainparams.AuthorityOpAdd, "new", 20, 10)
+	for _, who := range []string{"a", "b", "c"} {
+		vote(who, chainparams.AuthorityOpRemove, "z", 30, 25)
+	}
+	r.applier.PromotePending(30)
+	r.applier.PromotePending(31)
+	if got := r.applier.AuthorityList(); len(got) != 4 {
+		t.Fatalf("authorities %v, want a, b, c and new", got)
+	}
+}

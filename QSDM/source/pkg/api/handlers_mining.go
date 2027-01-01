@@ -596,6 +596,43 @@ type ChainBlocksProbe interface {
 // catch-up windows, not bulk archival export.
 const ChainBlocksMaxLimit = 64
 
+// ChainBlocksMaxResponseBytes bounds the JSON of one /api/v1/chain/blocks
+// response. A window is cut at a block boundary,
+// and the first block is always served whatever its size. Unchanged
+// followers append a short window and ask again from their new tip 2 s later
+// (cmd/qsdm syncHTTPChainSource), so no follower gets a window above its
+// 32 MiB decode limit.
+const ChainBlocksMaxResponseBytes = 8 << 20
+
+// chainBlocksEnvelopeBytes bounds the response JSON around its blocks: the
+// field names, three uint64 values of at most 20 digits and the encoder's
+// newline. It is derived, not a policy number.
+const chainBlocksEnvelopeBytes = len(`{"tip":,"from":,"to":,"blocks":[]}`) + 3*20 + 1
+
+// capChainBlocks returns how many leading blocks one response may carry: as
+// many as fit in ChainBlocksMaxResponseBytes, and never fewer than one.
+func capChainBlocks(blocks []json.RawMessage) int {
+	size := chainBlocksEnvelopeBytes
+	for i, raw := range blocks {
+		size += len(raw) + 1 // the block and a separating comma
+		if i > 0 && size > ChainBlocksMaxResponseBytes {
+			return i
+		}
+	}
+	return len(blocks)
+}
+
+// rawBlockHeight reads the height of a served block.
+func rawBlockHeight(raw json.RawMessage) (uint64, bool) {
+	var h struct {
+		Height uint64 `json:"height"`
+	}
+	if err := json.Unmarshal(raw, &h); err != nil {
+		return 0, false
+	}
+	return h.Height, true
+}
+
 type ChainBlocksResponse struct {
 	Tip    uint64            `json:"tip"`
 	From   uint64            `json:"from"`
@@ -712,9 +749,11 @@ func (h *Handlers) MiningBlocksHandler(w http.ResponseWriter, r *http.Request) {
 		}
 		from = v
 	} else {
-		// No explicit from → derive from limit + to.
-		// Underflow-safe: an int64 swing past 0 wraps and would
-		// blow the page size; we clamp to 0 instead.
+		// No explicit from → derive from limit + to. to is clamped to
+		// the tip first, so to + 1 cannot wrap.
+		if to > tip {
+			to = tip
+		}
 		if to+1 > limit {
 			from = to + 1 - limit
 		} else {
@@ -725,7 +764,14 @@ func (h *Handlers) MiningBlocksHandler(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "from must be <= to", http.StatusBadRequest)
 		return
 	}
-	if to-from+1 > MiningBlocksMaxLimit {
+	// Nothing above the tip exists. from <= to holds here, so a from above the
+	// tip leaves an empty range and to - from below cannot wrap. The page cap
+	// must not be written as to-from+1 > cap: that sum is 0 for the full uint64
+	// range, which let one request read every header.
+	if to > tip && from <= tip {
+		to = tip
+	}
+	if to-from >= MiningBlocksMaxLimit {
 		http.Error(w, fmt.Sprintf("range exceeds MiningBlocksMaxLimit=%d headers", MiningBlocksMaxLimit), http.StatusBadRequest)
 		return
 	}
@@ -750,6 +796,10 @@ func (h *Handlers) MiningBlocksHandler(w http.ResponseWriter, r *http.Request) {
 //	?from=<height>   default = max(0, tip - default_limit + 1)
 //	?to=<height>     default = tip
 //	?limit=<n>       default = 16, capped at ChainBlocksMaxLimit.
+//
+// A response holds at most ChainBlocksMaxResponseBytes of JSON: a longer
+// window is cut at a block boundary, always after at least one block, and
+// "to" is then the height of the last block served.
 func (h *Handlers) ChainBlocksHandler(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		w.Header().Set("Allow", http.MethodGet)
@@ -826,6 +876,18 @@ func (h *Handlers) ChainBlocksHandler(w http.ResponseWriter, r *http.Request) {
 	limitInt := int(limit)
 	if len(blocks) > limitInt {
 		blocks = blocks[:limitInt]
+	}
+	// At most ChainBlocksMaxResponseBytes of JSON, cut at a block boundary;
+	// to then names the last block served. It is read from that block,
+	// because the probe may start above from.
+	if n := capChainBlocks(blocks); n < len(blocks) {
+		blocks = blocks[:n]
+		if h, ok := rawBlockHeight(blocks[n-1]); ok {
+			to = h
+		} else {
+			// #nosec G115 -- n counts served blocks: at least 1, below limit.
+			to = from + uint64(n) - 1
+		}
 	}
 	if blocks == nil {
 		blocks = []json.RawMessage{}

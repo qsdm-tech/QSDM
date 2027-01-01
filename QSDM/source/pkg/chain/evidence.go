@@ -3,6 +3,7 @@ package chain
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -55,6 +56,69 @@ type EvidenceManager struct {
 	staking *StakingLedger
 	records map[string]*EvidenceRecord
 	order   []string
+
+	// unproven holds the IDs of the records that slashed nobody (fork
+	// witnesses and refused evidence), oldest first. Anyone can make those, so
+	// they are kept within maxUnprovenEvidence records and
+	// maxUnprovenEvidenceBytes; the oldest leave first. A record that slashed a
+	// validator is never dropped.
+	unproven      []unprovenEvidence
+	unprovenBytes int
+}
+
+const (
+	maxUnprovenEvidence      = 1024
+	maxUnprovenEvidenceBytes = 8 << 20
+	// The largest fork witness a peer may send. The one this node makes itself
+	// (cmd/qsdm) names two hashes and one line of text.
+	maxForkWitnessDetails   = 1024
+	maxForkWitnessHashes    = 8
+	maxForkWitnessNameBytes = 256
+)
+
+type unprovenEvidence struct {
+	id   string
+	size int
+}
+
+// evidenceSize is about what a record keeps in memory.
+func evidenceSize(ev ConsensusEvidence) int {
+	n := 512 + len(ev.Type) + len(ev.Validator) + len(ev.Details)
+	for _, h := range ev.BlockHashes {
+		n += 16 + len(h)
+	}
+	if ev.Proof != nil {
+		if b, err := json.Marshal(ev.Proof); err == nil {
+			n += len(b)
+		}
+	}
+	return n
+}
+
+// keepUnprovenLocked records that id slashed nobody and drops the oldest such
+// records over the limits. Caller holds em.mu.
+func (em *EvidenceManager) keepUnprovenLocked(id string, ev ConsensusEvidence) {
+	e := unprovenEvidence{id: id, size: evidenceSize(ev)}
+	em.unproven = append(em.unproven, e)
+	em.unprovenBytes += e.size
+	drop := 0
+	for len(em.unproven)-drop > maxUnprovenEvidence ||
+		(em.unprovenBytes > maxUnprovenEvidenceBytes && len(em.unproven)-drop > 1) {
+		delete(em.records, em.unproven[drop].id)
+		em.unprovenBytes -= em.unproven[drop].size
+		drop++
+	}
+	if drop == 0 {
+		return
+	}
+	em.unproven = append([]unprovenEvidence(nil), em.unproven[drop:]...)
+	kept := em.order[:0]
+	for _, oid := range em.order {
+		if _, ok := em.records[oid]; ok {
+			kept = append(kept, oid)
+		}
+	}
+	em.order = kept
 }
 
 // SubmitEvidenceBestEffort runs Process and ignores duplicate-evidence errors (for gossip-driven paths).
@@ -107,6 +171,7 @@ func (em *EvidenceManager) Process(ev ConsensusEvidence) (*EvidenceRecord, error
 		em.mu.Lock()
 		rec.Error = err.Error()
 		rec.ProcessedAt = time.Now()
+		em.keepUnprovenLocked(id, ev)
 		em.mu.Unlock()
 		return rec, err
 	}
@@ -115,6 +180,7 @@ func (em *EvidenceManager) Process(ev ConsensusEvidence) (*EvidenceRecord, error
 		em.mu.Lock()
 		rec.Processed = true
 		rec.ProcessedAt = time.Now()
+		em.keepUnprovenLocked(id, ev)
 		em.mu.Unlock()
 		return rec, nil
 	}
@@ -143,6 +209,7 @@ func (em *EvidenceManager) Process(ev ConsensusEvidence) (*EvidenceRecord, error
 	rec.ProcessedAt = time.Now()
 	if err != nil {
 		rec.Error = err.Error()
+		em.keepUnprovenLocked(id, ev)
 		return rec, err
 	}
 	rec.SlashEvent = slashEvent

@@ -249,7 +249,7 @@ func (h *Handlers) QSDMTaskStatesHandler(w http.ResponseWriter, r *http.Request)
 	writeJSONResponse(w, http.StatusOK, QSDMTaskStatesResponse{
 		Runtime:    "qsdm-native",
 		Configured: configured,
-		Source:     path,
+		Source:     taskActionLogSourceLabel(path),
 		StateRoot:  store.StateRoot(),
 		Tasks:      store.AllTasks(),
 	})

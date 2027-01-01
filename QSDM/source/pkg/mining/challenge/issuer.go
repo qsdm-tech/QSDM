@@ -23,10 +23,10 @@ import (
 // Issuer is backed by exactly one Signer; in a multi-signer setup
 // (e.g. rotating keys) run multiple Issuers behind a selector.
 //
-// The internal store is capped by retention, so the Issuer does
-// NOT grow unbounded under sustained miner traffic. Lookup cost
-// is O(log n) via a map; eviction cost is O(n) in the very cold
-// path when n exceeds eviction-amortisation thresholds.
+// The internal store is capped by retention and by maxRetained, so
+// the Issuer does NOT grow unbounded under sustained traffic. Each
+// nonce enters and leaves a queue in issue order once, so minting
+// costs the same however many challenges are retained.
 //
 // Concurrency: all public methods are safe for concurrent use.
 type Issuer struct {
@@ -35,8 +35,22 @@ type Issuer struct {
 	retention time.Duration
 	rand      func(b []byte) error
 
+	maxRetained int
+
 	mu    sync.Mutex
 	seen  map[[32]byte]time.Time // nonce -> issuance time
+	queue []issuedNonce          // the nonces of seen, oldest first, from head
+	head  int
+}
+
+// maxRetainedChallenges bounds the retained nonces. At the default retention
+// of 120 s that is over 800 challenges a second. Beyond it the oldest nonce is
+// forgotten early, which only makes RecentlyIssued answer false for it.
+const maxRetainedChallenges = 100_000
+
+type issuedNonce struct {
+	nonce [32]byte
+	at    time.Time
 }
 
 // IssuerOption customises Issuer construction. Tests override Now
@@ -91,7 +105,8 @@ func NewIssuer(signer Signer, opts ...IssuerOption) (*Issuer, error) {
 			_, err := rand.Read(b)
 			return err
 		},
-		seen: make(map[[32]byte]time.Time),
+		seen:        make(map[[32]byte]time.Time),
+		maxRetained: maxRetainedChallenges,
 	}
 	for _, opt := range opts {
 		opt(i)
@@ -115,6 +130,7 @@ func (i *Issuer) Issue() (Challenge, error) {
 		i.evictLocked(now)
 		if _, collision := i.seen[nonce]; !collision {
 			i.seen[nonce] = now
+			i.queue = append(i.queue, issuedNonce{nonce: nonce, at: now})
 			i.mu.Unlock()
 			ch := Challenge{
 				Nonce:    nonce,
@@ -152,9 +168,10 @@ func (i *Issuer) Mint() (Challenge, error) { return i.Issue() }
 func (i *Issuer) RecentlyIssued(nonce [32]byte) bool {
 	i.mu.Lock()
 	defer i.mu.Unlock()
-	i.evictLocked(i.now())
-	_, ok := i.seen[nonce]
-	return ok
+	now := i.now()
+	i.evictLocked(now)
+	t, ok := i.seen[nonce]
+	return ok && !t.Before(now.Add(-i.retention))
 }
 
 // Retention returns the configured retention window. Tests and
@@ -163,12 +180,27 @@ func (i *Issuer) RecentlyIssued(nonce [32]byte) bool {
 func (i *Issuer) Retention() time.Duration { return i.retention }
 
 // evictLocked drops entries older than retention relative to
-// `now`. Caller MUST hold i.mu.
+// `now`, and the oldest ones while maxRetained are held, so one
+// more fits. It looks only at the front of the queue. Caller MUST
+// hold i.mu.
 func (i *Issuer) evictLocked(now time.Time) {
 	cutoff := now.Add(-i.retention)
-	for k, t := range i.seen {
-		if t.Before(cutoff) {
-			delete(i.seen, k)
+	for i.head < len(i.queue) {
+		q := i.queue[i.head]
+		if !q.at.Before(cutoff) && len(i.queue)-i.head < i.maxRetained {
+			break
 		}
+		// A nonce rolled back after a signer failure is no longer in seen,
+		// or is there again with another time.
+		if t, ok := i.seen[q.nonce]; ok && t.Equal(q.at) {
+			delete(i.seen, q.nonce)
+		}
+		i.head++
+	}
+	// Give the space of the dropped front back once it is half the queue.
+	if i.head > 0 && i.head*2 >= len(i.queue) {
+		n := copy(i.queue, i.queue[i.head:])
+		i.queue = i.queue[:n]
+		i.head = 0
 	}
 }

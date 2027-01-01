@@ -115,6 +115,27 @@ func (rb *responseBudget) allow(peer string) bool {
 	return true
 }
 
+// forfeit takes one token from peer's own bucket for a request that cannot be
+// read. The global bucket is not touched, and a peer that never sent a readable
+// request gets no place in the table, so such messages cannot fill it.
+func (rb *responseBudget) forfeit(peer string) {
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+	rb.dropped++
+	pb := rb.peers[peer]
+	if pb == nil {
+		return
+	}
+	now := time.Now()
+	if rb.now != nil {
+		now = rb.now()
+	}
+	pb.refill(now, rb.peerEvery, rb.peerBurst)
+	if pb.tokens--; pb.tokens < 0 {
+		pb.tokens = 0
+	}
+}
+
 // sweep forgets peers whose bucket has had time to fill up again: a new
 // bucket for them would start full anyway. It runs at most once a second.
 func (rb *responseBudget) sweep(now time.Time) {

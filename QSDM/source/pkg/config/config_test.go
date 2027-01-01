@@ -90,6 +90,23 @@ func TestValidate_StrictSecrets_acceptsPinnedAuthorizedProducerForValidators(t *
 	}
 }
 
+// A node that follows a producer transition does not read authorized_block_producers, so strict secrets must not ask for it.
+func TestValidate_StrictSecrets_acceptsProducerTransitionWithoutTheList(t *testing.T) {
+	c := loadLiveShape(t)
+	c.StrictProductionSecrets = true
+	c.AuthorizedBlockProducers = nil
+	if c.ProducerTransition == nil {
+		t.Fatal("the live shape has a producer transition")
+	}
+	if err := c.Validate(); err != nil {
+		t.Fatalf("a producer transition names the block makers: %v", err)
+	}
+	c.ProducerTransition = nil
+	if err := c.Validate(); err == nil || !strings.Contains(err.Error(), "authorized_block_producers") {
+		t.Fatalf("with neither the list nor a transition the node must refuse: %v", err)
+	}
+}
+
 func TestValidate_StrictSecrets_allowsMinerWithoutAuthorizedProducer(t *testing.T) {
 	c := &Config{
 		NodeRole:                NodeRoleMiner,

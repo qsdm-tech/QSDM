@@ -236,6 +236,13 @@ func AppendBlockToFile(path string, blk *Block) error {
 	return nil
 }
 
+// MaxJournalLineBytes is the longest chain journal line the loaders accept:
+// LoadChainNDJSON, and LoadVerifiedJournal and CheckJournal through
+// startJournalPipeline. Writers have no limit (ChainJournal.Append). A reader
+// limit below what a producer can write turns a heavy block into a node that
+// cannot restart. Blocks made by ProduceBlockLead stay far below it.
+const MaxJournalLineBytes = 64 << 20
+
 // LoadChainNDJSON reads path line-by-line, decoding each as a
 // *Block, and returns the resulting slice. Returns
 // (nil, nil) iff path does not exist — the caller treats that
@@ -275,12 +282,13 @@ func LoadChainNDJSON(path string) ([]*Block, error) {
 	var out []*Block
 	share := newBlockSharing()
 	scanner := bufio.NewScanner(f)
-	// Allow blocks up to 4 MiB. The default 64 KiB ceiling
-	// is too small once a block carries even a few hundred
-	// txs with payload_b64. 4 MiB is well above any
-	// well-formed block on this testnet and still catches
-	// runaway lines as a parse failure rather than an OOM.
-	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	// Allow blocks up to MaxJournalLineBytes (64 MiB). The
+	// default 64 KiB ceiling is too small once a block carries
+	// even a few signed txs, and the former 4 MiB ceiling was
+	// below what a producer could write. The buffer grows only as far as the longest line, and
+	// a runaway line still ends as a parse failure rather than
+	// an OOM.
+	scanner.Buffer(make([]byte, 0, 64*1024), MaxJournalLineBytes)
 	lineno := 0
 	for scanner.Scan() {
 		lineno++
