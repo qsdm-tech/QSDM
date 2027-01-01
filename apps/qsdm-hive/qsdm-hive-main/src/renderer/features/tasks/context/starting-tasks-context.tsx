@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useMemo, useState } from 'react';
 import { useQueryClient } from 'react-query';
 
+import { isQsdmMinerSystemTaskId } from 'config/qsdmSystemTasks';
 import { TaskType } from 'models';
 import { useMainAccount } from 'renderer/features/settings/hooks/useMainAccount';
 import { addTaskToScheduler, QueryKeys, startTask } from 'renderer/services';
@@ -57,7 +58,10 @@ export function StartingTasksProvider({ children }: PropsType) {
        */
 
       const shouldStakeBeforeStart =
-        alreadyStakedTokensAmount === 0 && valueToStake > 0;
+        alreadyStakedTokensAmount === 0 &&
+        valueToStake > 0 &&
+        // Mining needs no stake: never take one for it.
+        !isQsdmMinerSystemTaskId(publicKey);
 
       if (shouldStakeBeforeStart) {
         await stakeOnTaskMutation.mutateAsync({

@@ -91,6 +91,7 @@ import {
   summarizeQsdmMinerOperatorSigning,
   writeQsdmMinerLaunchRecord,
 } from 'main/services/qsdmMinerOperatorSigning';
+import { explainQsdmMinerStartFailure } from 'main/services/qsdmMinerStartFailure';
 import {
   getEdgeRelayConnectionConfig,
   getEdgeRelayFederationContext,
@@ -4604,6 +4605,12 @@ export const buildProcessStartupExitDetail = (
       : '';
   const stderrTail = formatProcessOutputTail(start.stderr || '');
   const logTail = readProcessLogTail(logPath, start.logBefore);
+  // What went wrong in plain words comes first, on its own line: the task list
+  // shows that line, and the rest helps support.
+  const plainReason =
+    label === 'QSDM Miner'
+      ? explainQsdmMinerStartFailure(`${stderrTail}\n${logTail}`)
+      : '';
   const operatorSigningDetail =
     label === 'QSDM Miner' &&
     /operator (?:signer|keystore|passphrase)/i.test(`${stderrTail}\n${logTail}`)
@@ -4612,7 +4619,9 @@ export const buildProcessStartupExitDetail = (
   const stderrDetail = stderrTail ? `\nMiner error output:\n${stderrTail}` : '';
   const logDetail = logTail ? `\nMiner log tail:\n${logTail}` : '';
 
-  return `${label} exited during startup with code ${code} and signal ${signal}.${protocolDetail}${operatorSigningDetail} Log: ${logPath}.${stderrDetail}${logDetail}`;
+  return `${
+    plainReason ? `${plainReason}\n\nDetails: ` : ''
+  }${label} exited during startup with code ${code} and signal ${signal}.${protocolDetail}${operatorSigningDetail} Log: ${logPath}.${stderrDetail}${logDetail}`;
 };
 
 export const startQsdmMinerSystemProcess = async (

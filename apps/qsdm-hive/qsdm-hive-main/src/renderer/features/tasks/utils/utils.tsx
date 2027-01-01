@@ -51,6 +51,8 @@ type GetTooltipContentParamsType = {
   hasAllVariablesPaired?: boolean;
   redirectToPairMissingExtensions?: () => void;
   isBonusTask?: boolean;
+  // The miner tasks need no stake.
+  needsNoStake?: boolean;
 };
 
 export function getTooltipContent({
@@ -64,6 +66,7 @@ export function getTooltipContent({
   hasAllVariablesPaired = true,
   redirectToPairMissingExtensions,
   isBonusTask,
+  needsNoStake = false,
 }: GetTooltipContentParamsType) {
   if (isBonusTask && isBountyEmpty) {
     return 'Next season starts soon! Stay tuned to continue boosting your earnings.';
@@ -98,7 +101,7 @@ export function getTooltipContent({
       </div>
     );
   }
-  if (myStakeInCell > 0) {
+  if (myStakeInCell > 0 || needsNoStake) {
     return isRunning ? 'Stop task' : 'Start task';
   }
   return `You need to stake at least ${minStake} ${NATIVE_TOKEN_SYMBOL} on this task to run it.`;

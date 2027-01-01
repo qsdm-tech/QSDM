@@ -8,6 +8,8 @@ type ConfirmRunViewProps = {
   isPrivate?: boolean;
   stakeAmountToDisplay: number;
   ticker?: string;
+  // The miner tasks need no stake.
+  needsNoStake?: boolean;
   onConfirm: () => void;
 };
 
@@ -16,6 +18,7 @@ export function ConfirmRunView({
   isPrivate,
   stakeAmountToDisplay,
   ticker,
+  needsNoStake,
   onConfirm,
 }: ConfirmRunViewProps) {
   return (
@@ -41,7 +44,14 @@ export function ConfirmRunView({
       />
 
       <p className="text-sm font-light text-finnieEmerald-light my-3 mx-auto">
-        Current Stake: {stakeAmountToDisplay} {ticker || NATIVE_TOKEN_SYMBOL}
+        {needsNoStake ? (
+          'Mining needs no stake. It is free to start.'
+        ) : (
+          <>
+            Current Stake: {stakeAmountToDisplay}{' '}
+            {ticker || NATIVE_TOKEN_SYMBOL}
+          </>
+        )}
       </p>
     </>
   );

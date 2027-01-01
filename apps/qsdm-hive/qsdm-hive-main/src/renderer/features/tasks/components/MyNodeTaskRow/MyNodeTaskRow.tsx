@@ -73,6 +73,7 @@ import {
   cancelTaskRetry,
   getAllTimeRewards,
   getQsdmCoreStatus,
+  getQsdmMinerRewardStatus,
   getQsdmSkyFangLinkStatus,
   getIsTaskRunning,
   getKPLStakingAccountPubKey,
@@ -93,6 +94,7 @@ import { useTaskLastSubmission } from '../../hooks/useTaskLastSubmission';
 import { useTaskRoundNumber } from '../../hooks/useTaskRoundNumber';
 import { useTaskStatsData } from '../../hooks/useTaskStatsData';
 import { UpgradeStatus, useUpgradeTask } from '../../hooks/useUpgradeTask';
+import { describeQsdmMinerDeposit } from '../../utils/qsdmMinerDeposit';
 import { getTooltipContent } from '../../utils/utils';
 import { useTaskThumbnail } from '../AvailableTaskRow/useTaskThumbnail';
 import { StatusBar } from '../StatusBar';
@@ -219,6 +221,17 @@ export function MyNodeTaskRow({
       refetchInterval: 15000,
     }
   );
+  // Shared with the Miner panel's query, which asks more often while open.
+  const { data: minerRewardStatus } = useQuery(
+    [QueryKeys.QsdmMinerRewardStatus, publicKey],
+    getQsdmMinerRewardStatus,
+    {
+      enabled: isQsdmMinerSystemTask,
+      refetchInterval: 60000,
+      staleTime: 5000,
+    }
+  );
+  const minerDeposit = describeQsdmMinerDeposit(minerRewardStatus?.enrollment);
   const { data: skyFangLinkStatus } = useQuery(
     [QueryKeys.QsdmSkyFangLinkStatus, publicKey, 'my-node-row'],
     getQsdmSkyFangLinkStatus,
@@ -439,7 +452,7 @@ export function MyNodeTaskRow({
   const displayIsRunning = isRunning;
   const displayTaskStatus = taskStatus;
   const nextRewardLabel = isQsdmMinerSystemTask
-    ? 'Hive Bounty'
+    ? 'Deposit'
     : isQsdmSkyFangLinkSystemTask
     ? 'Stake-based'
     : undefined;
@@ -453,7 +466,8 @@ export function MyNodeTaskRow({
     ? 'Earned'
     : undefined;
   const nextRewardTooltip = isQsdmMinerSystemTask
-    ? 'The miner task has no separate Hive-funded bounty. Mining payouts come from QSDM protocol emission when accepted proofs share a block.'
+    ? [minerDeposit?.text, minerDeposit?.note].filter(Boolean).join('. ') ||
+      'The mining deposit of this graphics card.'
     : isQsdmSkyFangLinkSystemTask
     ? 'Sky Fang Link submits one reward proof per QSDM round while the active wallet remains linked. Rewards scale from Hive stake plus Sky Fang stake when reported.'
     : undefined;
@@ -613,7 +627,8 @@ export function MyNodeTaskRow({
 
   const isTaskDelisted = !task.isActive;
   const isTaskNotRunning = !isRunning;
-  const hasNoStake = !myStakeInCell || myStakeInCell === 0;
+  // Mining needs no stake, so a stopped miner can always be started again.
+  const hasNoStake = !isQsdmMinerSystemTask && !myStakeInCell;
   const isDelistedPublicTask = isTaskDelisted && !isPrivate;
   const isAccordionOpen = accordionView !== null;
   const isLoadingAccordionInfo =
@@ -913,6 +928,7 @@ export function MyNodeTaskRow({
         isPrivate,
         hasAllVariablesPaired,
         isBonusTask,
+        needsNoStake: isQsdmMinerSystemTask,
         redirectToPairMissingExtensions: async () => {
           setAccordionView('info');
           // Wait for next render cycle and animation to complete
@@ -1177,7 +1193,13 @@ ${isPlayPauseButtonDisabled && 'opacity-60'}`;
                 allTimeRewardsTooltip={allTimeRewardsTooltip}
                 nextReward={
                   isQsdmMinerSystemTask ? (
-                    'None'
+                    minerDeposit?.percent !== undefined ? (
+                      `${minerDeposit.percent}% full`
+                    ) : minerDeposit?.text.startsWith('Full') ? (
+                      'Full'
+                    ) : (
+                      '-'
+                    )
                   ) : isBonusTask || isKplMiner ? (
                     <SurpriseBoxes className="h-fit w-10 m-auto my-0.5" />
                   ) : lastReward ? (

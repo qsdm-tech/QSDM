@@ -44,6 +44,7 @@ import {
   QSDM_NO_NVIDIA_GPU_MESSAGE,
 } from 'main/services/qsdmMinerEnrollment';
 import { setQsdmMinerTaskControls } from 'main/services/qsdmMinerEnrollmentWatch';
+import { buildQsdmMinerStartPrompt } from 'main/services/qsdmMinerStartPrompt';
 import {
   buildQsdmPoolJoinDetail,
   planQsdmPoolMinerStart,
@@ -254,48 +255,26 @@ const startTask = async (
       let enrollment = await getQsdmMinerEnrollmentStatus();
       if (!enrollment.ready) {
         if (enrollment.error) throw new Error(enrollment.error);
-        const required = enrollment.requiredStakeCell;
-        const available = enrollment.balanceCell || 0;
-        const canPrepay = available >= required + 0.001;
-        const canBondFromRewards = enrollment.deferredBondAvailable;
-        if (!canPrepay && !canBondFromRewards) {
-          throw new Error(
-            `QSDM NVIDIA mining requires a ${required} CELL enrollment bond plus a 0.001 CELL transaction fee. This signer currently has ${available} CELL.`
-          );
-        }
-        const buttons = canBondFromRewards
-          ? canPrepay
-            ? ['Use mining earnings', 'Lock CELL now', 'Cancel']
-            : ['Use mining earnings', 'Cancel']
-          : ['Lock CELL now', 'Cancel'];
-        const cancelId = buttons.length - 1;
+        const { bondModes, buttons, ...prompt } = buildQsdmMinerStartPrompt({
+          requiredCell: enrollment.requiredStakeCell,
+          balanceCell: enrollment.balanceCell || 0,
+          canBondFromRewards: enrollment.deferredBondAvailable,
+          gpuName: enrollment.gpu?.name,
+          unbondWindow: describeQsdmMinerUnbondWindow(),
+        });
         const confirmation = await dialog.showMessageBox({
-          type: 'warning',
-          title: 'Enroll this NVIDIA miner?',
-          message: canBondFromRewards
-            ? `Choose how to build the ${required} CELL protocol mining bond.`
-            : `Lock ${required} CELL as the protocol mining bond?`,
-          detail:
-            `GPU: ${enrollment.gpu?.name || 'NVIDIA GPU'}\n` +
-            `Node: ${enrollment.nodeId || 'QSDM Hive miner'}\n\n` +
-            (canBondFromRewards
-              ? 'Use mining earnings starts at 0 CELL. Your protocol rewards fill the locked bond first; only rewards above the target become spendable.\n\n'
-              : '') +
-            `The bond is slashable for invalid proofs. Unenrollment starts an unbonding period of ${describeQsdmMinerUnbondWindow()}; it is not an extra Hive task stake.`,
+          type: 'question',
+          ...prompt,
           buttons,
           defaultId: 0,
-          cancelId,
+          cancelId: buttons.length - 1,
           noLink: true,
         });
-        if (confirmation.response === cancelId) {
-          throw new Error(
-            'Miner enrollment was cancelled. No CELL was locked.'
-          );
+        // Anything but one of the offered ways is a cancel.
+        const bondMode = bondModes[confirmation.response];
+        if (!bondMode) {
+          throw new Error('Mining was not started. Nothing was paid.');
         }
-        const bondMode =
-          canBondFromRewards && confirmation.response === 0
-            ? 'mining_rewards'
-            : 'upfront';
         enrollment = await enrollQsdmMiner(bondMode);
         if (!enrollment.ready) {
           throw new Error('Miner enrollment did not become active.');

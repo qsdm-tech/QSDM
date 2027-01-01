@@ -1,6 +1,6 @@
 import { Task } from 'renderer/types';
 
-import { getTaskMessage } from './utils';
+import { getTaskMessage, getTooltipContent } from './utils';
 
 describe('getTaskMessage', () => {
   it('should return a message when the task is delisted and stopped', () => {
@@ -98,6 +98,23 @@ describe('getTaskMessage', () => {
 
     expect(getTaskMessage(params)).toBe(
       'You need to stake at least 10 CELL on this task to run it.'
+    );
+  });
+});
+
+describe('getTooltipContent', () => {
+  it('never asks for a stake on a task that needs none', () => {
+    expect(getTooltipContent({ needsNoStake: true, minStake: 0 })).toBe(
+      'Start task'
+    );
+    expect(getTooltipContent({ needsNoStake: true, isRunning: true })).toBe(
+      'Stop task'
+    );
+  });
+
+  it('still asks for the stake of every other task', () => {
+    expect(getTooltipContent({ minStake: 1 })).toBe(
+      'You need to stake at least 1 CELL on this task to run it.'
     );
   });
 });
